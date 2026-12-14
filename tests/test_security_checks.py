@@ -46,8 +46,9 @@ class SecurityChecksTests(unittest.TestCase):
         def command(arguments, cwd):
             calls.append(arguments)
             if arguments[0] == 'trusted-git':
-                self.assertEqual(Path(cwd), self.root)
-                self.assertEqual(arguments[arguments.index('-C') + 1], str(self.root))
+                self.assertTrue(Path(cwd).is_absolute())
+                self.assertEqual(Path(cwd).resolve(), self.root.resolve())
+                self.assertEqual(arguments[arguments.index('-C') + 1], str(cwd))
                 if arguments[-1] == '--show-toplevel':
                     return str(self.root.resolve()).encode() + b'\n'
                 content = self.file.read_bytes()
@@ -84,6 +85,16 @@ class SecurityChecksTests(unittest.TestCase):
             result, output, _ = self.run_gate(root_argument=self.root.name)
         self.assertEqual(result, 0)
         self.assertIn('1 text files', output)
+        # macOS temporary paths can use /var while getcwd() returns /private/var.
+        # Reproduce that trusted-ancestor alias without resolving the scan root.
+        alias = self.root.parent / 'temporary-alias'
+        try:
+            alias.symlink_to(self.root.parent, target_is_directory=True)
+        except OSError:
+            return
+        self.root = alias / self.root.name
+        with contextlib.chdir(alias):
+            self.assertEqual(self.run_gate(root_argument=self.root.name)[0], 0)
 
     def test_findings_block_even_when_scanner_exit_is_zero(self):
         self.file.write_text(self.synthetic + ' # pragma: allowlist secret\n')

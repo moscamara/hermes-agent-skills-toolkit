@@ -6,7 +6,7 @@
 
 รอบนี้เป็น deep security review ต่อจาก v0.1.2 และแก้ทั้งตัว CLI, การอ่านไฟล์, ตัวตรวจแพ็กเกจ และระบบ CI เป้าหมายคือเปิดเผยซอร์สในฐานะ **development preview ที่ระบุข้อจำกัดตามจริง**
 
-ชุดแก้ผ่านการทดสอบในเครื่องแล้ว แต่เอกสารฉบับ candidate นี้ยังรอผล CI ของ v0.1.3 ทั้ง 7 ชุด ไม่ถือว่าการเพิ่ม workflow เท่ากับการทดสอบผ่าน และยังไม่ได้เปลี่ยน repository เป็น Public
+ชุดแก้ล่าสุดผ่านการทดสอบในเครื่องแล้ว รอบ CI ก่อนหน้าผ่าน Linux ทั้ง 5 รุ่น แต่พบปัญหา metadata บน Windows และ test path alias บน macOS จึงแก้เพิ่มและยังรอผล CI รอบใหม่ให้ครบทั้ง 7 ชุด ไม่ถือว่าการเพิ่ม workflow เท่ากับการทดสอบผ่าน และยังไม่ได้เปลี่ยน repository เป็น Public
 
 ## ปัญหาที่แก้
 
@@ -27,7 +27,7 @@
 
 ## หลักฐานที่มี
 
-การทดสอบล่าสุดมี 132 test methods: บน Linux ผ่าน 131 และข้าม 1 ที่ใช้เฉพาะ Windows ตัวอย่าง skill ทั้ง 3 ผ่าน strict scan โดยไม่ได้รันเนื้อหา
+การทดสอบล่าสุดมี 138 test methods: บน Linux ผ่าน 137 และข้าม 1 ที่ใช้เฉพาะ Windows ตัวอย่าง skill ทั้ง 3 ผ่าน strict scan โดยไม่ได้รันเนื้อหา
 
 ประวัติที่ตรวจครอบคลุม 9 commits ที่เก็บไว้, 7 trees และ 49 file blobs ซึ่งตรวจ Git object hash ก่อน scan รวมถึงข้อความ commit, paths, refs และ metadata ผู้เขียน ใช้ 27 detectors โดยไม่ตรวจ credential กับ provider และไม่ยอมให้ inline allowlist ซ่อนผล: ไม่พบ findings ในขอบเขตนี้ ไม่ใช่การรับรองว่าเข้าถึง dangling/deleted objects ทุกตัวได้
 

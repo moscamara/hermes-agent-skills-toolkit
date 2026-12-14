@@ -3,6 +3,7 @@
 ## 0.1.3 (2026-12-14, development preview)
 
 - Anchor supported POSIX traversal and reads to verified directory descriptors. Add portable identity checks, cross-device rejection, bounded depth and reliable resource cleanup; retain the static-tree requirement on every platform.
+- Handle Windows path/descriptor timestamp semantics through compatible cross-API identity checks while retaining full metadata comparisons within each API; verify native behavior in CI.
 - Reject baseline container expansion before JSON allocation. Restrict numeric parsing to the supported schema and reject serialized manifests exceeding the reader's byte limit.
 - Keep JSON stdout stable across encodings/newlines. Redact invalid CLI argument errors and reject decoded YAML control/format characters.
 - Enforce portable paths, reject case/Unicode-normalization collisions, and require the exact SKILL.md filename while inspecting differently cased metadata files.

@@ -18,6 +18,7 @@ _stat = os.stat
 _fstat = os.fstat
 _scandir = os.scandir
 _close = os.close
+_WINDOWS_STAT = os.name == "nt"
 
 
 class UnsafeFileError(ValueError):
@@ -68,7 +69,26 @@ def _stamp(info):
                    ("st_size", "st_mtime_ns", "st_ctime_ns", "st_nlink"))
     if any(type(value) is not int for value in values) or values[-1] < 1:
         raise FileChangedError("File metadata is unavailable.")
+    if hasattr(info, "st_birthtime_ns"):
+        birthtime = info.st_birthtime_ns
+        if type(birthtime) is not int:
+            raise FileChangedError("File metadata is unavailable.")
+        values += (birthtime,)
     return _identity(info) + values
+
+
+def _same_file_snapshot(path_info, opened_info):
+    path_stamp, opened_stamp = _stamp(path_info), _stamp(opened_info)
+    if (_WINDOWS_STAT and hasattr(path_info, "st_birthtime_ns")
+            and hasattr(opened_info, "st_birthtime_ns")):
+        # CPython Windows stat/lstat can report creation time as ctime while
+        # fstat reports change time (python/cpython#157671). Only cross-API
+        # comparisons omit ctime; identity, size, mtime, nlink and birthtime
+        # still match. Same-API comparisons retain every stamp field.
+        return path_stamp[:5] + path_stamp[6:] == opened_stamp[:5] + opened_stamp[6:]
+    # Older Windows without birthtime and all other platforms remain strict.
+    # A one-sided missing birthtime also cannot match the full stamp.
+    return path_stamp == opened_stamp
 
 
 def _require_regular(info):
@@ -197,7 +217,7 @@ class Entry:
                 fd = _open(parent.path / self.name, _file_flags())
             opened = _fstat(fd)
             _require_regular(opened)
-            if _stamp(opened) != _stamp(before):
+            if not _same_file_snapshot(before, opened):
                 raise FileChangedError("File changed during inspection.")
             # Detect an observed portable ancestor replacement before reading.
             parent.verify()
@@ -209,7 +229,8 @@ class Entry:
                 raise FileChangedError("File changed during inspection.")
             visible = parent.stat_child(self.name)
             _require_regular(visible)
-            if _stamp(visible) != _stamp(opened):
+            if (_stamp(visible) != _stamp(before)
+                    or not _same_file_snapshot(visible, final)):
                 raise FileChangedError("File changed during inspection.")
             parent.verify()
             return data

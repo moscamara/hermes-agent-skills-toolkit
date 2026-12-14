@@ -171,6 +171,89 @@ class FilesystemTests(unittest.TestCase):
                     self.assertEqual(fs.read_regular_file(self.file, 3), b"insi")
                     self.assertEqual(fs.read_regular_file(self.file, 100), b"inside fixture")
 
+    @contextlib.contextmanager
+    def windows_file_metadata(self, *, path_change=None, handle_change=None,
+                              birthtime=True, handle_ctime=200, windows=True):
+        original_path, original_handle = fs._Directory.stat_child, fs._fstat
+        calls = {"path": 0, "handle": 0}
+
+        def metadata(info, source):
+            if not stat.S_ISREG(info.st_mode):
+                return info
+            calls[source] += 1
+            values = {name: getattr(info, name) for name in dir(info)
+                      if name.startswith("st_")}
+            values.pop("st_birthtime_ns", None)
+            values["st_ctime_ns"] = 100 if source == "path" else handle_ctime
+            if birthtime:
+                values["st_birthtime_ns"] = 100
+            change = path_change if source == "path" else handle_change
+            if change is not None:
+                change(values, calls[source])
+            return SimpleNamespace(**values)
+
+        def path_stat(directory, name):
+            return metadata(original_path(directory, name), "path")
+
+        def handle_stat(fd):
+            return metadata(original_handle(fd), "handle")
+
+        with patch.object(fs, "_WINDOWS_STAT", windows), \
+                patch.object(fs, "_supports_anchored_walk", return_value=False), \
+                patch.object(fs._Directory, "stat_child", path_stat), \
+                patch.object(fs, "_fstat", handle_stat):
+            yield calls
+
+    def test_windows_cross_api_creation_and_change_times_can_differ(self):
+        with self.windows_file_metadata() as calls:
+            self.assertEqual(fs.read_regular_file(self.file, 100), b"inside fixture")
+        self.assertEqual(calls, {"path": 3, "handle": 2})
+
+    def test_windows_descriptor_ctime_change_still_rejected(self):
+        def change(values, number):
+            if number == 2:
+                values["st_ctime_ns"] += 1
+        with self.windows_file_metadata(handle_change=change):
+            with self.assertRaises(fs.FileChangedError):
+                fs.read_regular_file(self.file, 100)
+
+    def test_windows_path_ctime_change_still_rejected(self):
+        def change(values, number):
+            if number == 3:
+                values["st_ctime_ns"] += 1
+        with self.windows_file_metadata(path_change=change):
+            with self.assertRaises(fs.FileChangedError):
+                fs.read_regular_file(self.file, 100)
+
+    def test_windows_without_birthtime_retains_strict_ctime_check(self):
+        with self.windows_file_metadata(birthtime=False, handle_ctime=100):
+            self.assertEqual(fs.read_regular_file(self.file, 100), b"inside fixture")
+        with self.windows_file_metadata(birthtime=False):
+            with self.assertRaises(fs.FileChangedError):
+                fs.read_regular_file(self.file, 100)
+
+    def test_windows_compatible_comparison_keeps_other_guards(self):
+        changes = [
+            ("st_ino", 0), ("st_nlink", 2), ("st_size", 999),
+            ("st_mtime_ns", -999), ("st_birthtime_ns", 101),
+            ("st_birthtime_ns", None), ("st_birthtime_ns", "missing"),
+        ]
+        for field, value in changes:
+            def change(values, number):
+                if value == "missing":
+                    values.pop(field)
+                else:
+                    values[field] = value
+            with self.subTest(field=field, value=value), \
+                    self.windows_file_metadata(handle_change=change, handle_ctime=100):
+                with self.assertRaises((fs.FileChangedError, fs.UnsafeFileError)):
+                    fs.read_regular_file(self.file, 100)
+
+    def test_non_windows_cross_api_ctime_comparison_remains_strict(self):
+        with self.windows_file_metadata(windows=False):
+            with self.assertRaises(fs.FileChangedError):
+                fs.read_regular_file(self.file, 100)
+
     def test_direct_reader_rejects_hardlinks(self):
         try:
             os.link(self.file, self.base / "linked-file")

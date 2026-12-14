@@ -44,6 +44,37 @@ jobs:
       - name: Install hash-verified build and runtime tools
         run: >-
           python -I -m pip install --no-index --find-links dist/dependency-wheels --only-binary=:all: --require-hashes -r requirements-build.txt -r requirements-runtime.txt
+      - name: Verify Windows synthetic file metadata compatibility
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          @'
+          import importlib.util, json, os, sys, tempfile, time
+          from pathlib import Path
+          spec = importlib.util.spec_from_file_location('_native_reader_probe', Path('skillguard/filesystem.py').absolute())
+          reader = importlib.util.module_from_spec(spec)
+          sys.modules[spec.name] = reader
+          spec.loader.exec_module(reader)
+          fields = ('st_mode', 'st_dev', 'st_ino', 'st_nlink', 'st_size', 'st_mtime_ns', 'st_ctime_ns', 'st_birthtime_ns', 'st_file_attributes')
+          def metadata(info):
+              return {name: getattr(info, name, None) for name in fields}
+          with tempfile.TemporaryDirectory(prefix='skillguard-native-fixture-') as temporary:
+              path = Path(temporary) / 'fixture.txt'
+              path.write_bytes(b'initial fixture')
+              time.sleep(0.05)
+              path.write_bytes(b'updated fixture')
+              os.utime(path, ns=(1700000000000000000, 1700000000000000000))
+              before = path.lstat()
+              descriptor = os.open(path, os.O_RDONLY | getattr(os, 'O_BINARY', 0))
+              try:
+                  opened = os.fstat(descriptor)
+              finally:
+                  os.close(descriptor)
+              print(json.dumps({'fixture_parent': metadata(path.parent.lstat()), 'fixture_path': metadata(before), 'fixture_handle': metadata(opened), 'differing_fields': [name for name in fields if getattr(before, name, None) != getattr(opened, name, None)]}))
+              if reader.read_regular_file(path, 1024) != b'updated fixture':
+                  raise RuntimeError('Synthetic reader output mismatch.')
+              print('Windows synthetic file identity and metadata check passed.')
+          '@ | python -I -
       - name: Build in offline isolated environments
         run: >-
           python -I scripts/verify_distribution.py --build --wheelhouse dist/dependency-wheels

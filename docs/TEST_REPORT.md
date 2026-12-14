@@ -8,7 +8,7 @@ Environment: Linux, Python 3.12.16, PyYAML 6.0.4. Build/audit tools were install
 
 | Check | Observed result |
 |---|---|
-| Unit and adversarial regressions | 132 test methods: 131 passed, 1 Windows-only skip on Linux. |
+| Unit and adversarial regressions | 138 test methods: 137 passed, 1 Windows-only skip on Linux. |
 | Bundled strict inspection | 3 skills, 3 files, zero findings; contents were not executed. |
 | Source gate integration | Clean source passes; an inline-allowlisted synthetic token blocks; index/worktree mismatch and token-like filenames reject without exposing values. |
 | Import/executable isolation | Root/scripts shadow modules stay inert under the isolated entrypoint; Git is resolved outside candidate paths. |
@@ -20,7 +20,7 @@ Environment: Linux, Python 3.12.16, PyYAML 6.0.4. Build/audit tools were install
 | Historical secret scan | 9 captured commits, 7 trees, 49 verified blobs (142,340 bytes); 61 inputs, 27 detectors, zero findings. |
 | Current-source secret scan | 35 release files, zero findings with the pinned 27-detector configuration; no credential verification or inline allowlist suppression. The exact staged snapshot is also checked before submission. |
 
-The only local skip is `test_windows_job_assignment_failure_is_closed`: Windows Job Objects are unavailable on Linux. There are 132 distinct methods, not 132 unique security vulnerabilities and not the sum of repeated matrix executions.
+The only local skip is `test_windows_job_assignment_failure_is_closed`: Windows Job Objects are unavailable on Linux. There are 138 distinct methods, not 138 unique security vulnerabilities and not the sum of repeated matrix executions.
 
 ### Meaningful adversarial evidence
 
@@ -30,9 +30,11 @@ The only local skip is `test_windows_job_assignment_failure_is_closed`: Windows 
 - A 5,000-entry ZIP is rejected before ZipInfo allocation. A 5,000-key PAX fixture is rejected before tarfile metadata parsing. Local tracemalloc observations are about 59.9 KB and 316.6 KB respectively after preflight; these are fixture-specific Python allocations, not total-process memory guarantees.
 - Native Windows behavior cannot be inferred from POSIX mocks; the CI matrix below is the release gate.
 
-## Remote CI gate — pending for v0.1.3
+## Remote CI gate — pending final native correction
 
-The workflow now defines seven jobs: Ubuntu Python 3.11, 3.12, 3.13, 3.14 and 3.15, plus macOS and Windows Python 3.15. This candidate does not treat that configuration as evidence of success. Completed job logs and exact skip counts will be recorded after the submitted commit runs.
+The initial v0.1.3 [run 49290299456](https://github.com/moscamara/hermes-agent-skills-toolkit/actions/runs/49290299456) stopped at YAML validation and executed no jobs; colon-bearing commands were moved to block scalars. The subsequent [run 49290775292](https://github.com/moscamara/hermes-agent-skills-toolkit/actions/runs/49290775292) passed all five Ubuntu jobs. macOS passed artifact checks but failed one temporary-path alias assumption in a test. Windows rejected legitimate input before building because of the stat/fstat timestamp semantic difference described in the security review. Both issues are corrected in this candidate and require a fresh native run.
+
+The workflow defines seven jobs: Ubuntu Python 3.11, 3.12, 3.13, 3.14 and 3.15, plus macOS and Windows Python 3.15. This candidate does not treat that configuration as evidence of success. Completed job logs and exact skip counts will be recorded after the submitted commit runs.
 
 Every job must build/validate distributions, pass installed-wheel checks outside the checkout, run unit tests and strictly inspect bundled skills. Ubuntu/Python 3.12 additionally audits runtime and all locked tooling versions and scans the tracked source snapshot.
 
