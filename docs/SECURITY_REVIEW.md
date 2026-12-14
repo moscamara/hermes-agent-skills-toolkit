@@ -1,4 +1,19 @@
-# Security review — v0.1.3 development preview
+# Security review — v0.1.4 development preview
+
+## Credential hardening follow-up — 2026-12-15
+
+This follow-up starts at commit 5f4273ad3d37a66452525c2b29b8bd187a9e5892. It addresses automatic credential inheritance in maintainer tooling and separately reviews publication surfaces and external account-setting limitations. See [CREDENTIAL_SECURITY.md](CREDENTIAL_SECURITY.md) and [PUBLICATION_EXPOSURE.md](PUBLICATION_EXPOSURE.md) for the exact boundaries and evidence.
+
+| ID | Confirmed behavior or review gap | Correction |
+|---|---|---|
+| SG-26 | Maintainer subprocesses copied most caller environment variables, allowing unrelated exported keys and proxy credentials to reach trusted tools. | Construct environments without copying caller variables, with fresh home/config/cache/netrc state. Apply the same policy to venv/ensurepip bootstrap and reviewed tool descendants. |
+| SG-27 | Caller PATH and temporary-location settings could still influence executable selection or parent snapshot/smoke storage. | Fixed system Git candidates, native Windows OS folder discovery and explicit OS-rooted private temporary directories. Synthetic tests poison each former input before initial lookup. |
+| SG-28 | Verifier argparse/I/O failures and child-process failure messages could reproduce supplied arguments, private paths or raw diagnostics. | Constant-program redacted parser, generic CLI failure boundary and bounded child capture with no raw diagnostic echo. |
+| SG-29 | Cleaning only child environments left the initial verifier imports, direct pip/audit commands and Python site startup outside that policy. | A fixed-task standard-library launcher requires python -I -S, constructs the environment before starting reviewed tools, and accepts no arbitrary command or extra arguments. CI and documented maintainer commands use the same entry point. |
+
+These are verified credential-handling and disclosure boundaries, not evidence that a real credential was stolen. Real key values were neither inspected nor verified against providers. The launcher is not a host filesystem/keychain/network sandbox. Account protection and provider-side credential permissions remain separate controls; branch protection is not claimed active when GitHub reports it disabled.
+
+## Earlier v0.1.3 review
 
 Review date: 2026-12-14.
 

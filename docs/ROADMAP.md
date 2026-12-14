@@ -1,5 +1,12 @@
 # Roadmap
 
+## Implemented for the 0.1.4 preview
+
+- Fresh constructed environments and a fixed-task standard-library launcher for documented maintainer tasks.
+- Credential-safe process startup, system executable selection, temporary storage and failure reporting.
+- Publication-surface review extending to accessible Actions logs, PR/comment content and reachable history.
+- Explicit separation between code checks, account permissions and host/provider credential security.
+
 ## Implemented for the 0.1.3 preview
 
 - Bounded static directory and metadata inspection, portable paths, redacted findings and strict checks.

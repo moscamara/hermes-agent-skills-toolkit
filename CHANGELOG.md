@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.4 (2026-12-15, credential hardening preview)
+
+- Construct fresh maintainer process environments without inheriting caller variables, proxy credentials, authentication agents, home configuration or PATH.
+- Add a fixed-task standard-library launcher with isolated startup and site initialization disabled before reviewed third-party tools load. Use it for documented setup, build, install, audit, tests and CI tasks.
+- Create private working, home, configuration, cache and temporary directories from trusted OS locations; ignore caller temp settings and disable or redirect Git/pip/netrc configuration.
+- Discover system Git at fixed OS locations. Run venv/ensurepip bootstrap under the same clean environment and keep process output/lifetime bounded.
+- Redact distribution-verifier argument, filesystem and child-process failures without hiding test or audit outcomes.
+- Add synthetic credential/environment regressions and native Windows coverage without reading real keys.
+- Extend publication review to accessible Actions logs, PR/comment text and reachable history. Record individual Git-object false-positive classification and external account-setting limitations.
+
 ## 0.1.3 (2026-12-14, development preview)
 
 - Anchor supported POSIX traversal and reads to verified directory descriptors. Add portable identity checks, cross-device rejection, bounded depth and reliable resource cleanup; retain the static-tree requirement on every platform.

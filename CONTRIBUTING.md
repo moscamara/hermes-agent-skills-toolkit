@@ -12,8 +12,8 @@
 After the README's build and installation checks, run from the trusted checkout:
 
 ```sh
-python -m unittest discover -s tests -v
-python -m skillguard check skills --strict
+python -I -S scripts/tool_environment.py tests
+python -I -S scripts/tool_environment.py bundled-check
 ```
 
 The artifact verifier requires exactly one wheel and one source archive in `dist/`. It compares them with current source bytes and rejects unexpected executable extras, links, duplicate/colliding paths, unsupported metadata, changed dependencies and inconsistent hashes. Rebuild after changing any packaged file, including documentation. Its smoke test creates a fresh temporary environment outside the checkout and exercises only this project's CLI against synthetic data.
@@ -23,25 +23,23 @@ The artifact verifier requires exactly one wheel and one source archive in `dist
 Install audit tools from the reviewed universal lock. These commands contact the package index for locked wheels and vulnerability services for advisory data; the source-secret scan does not verify credentials against providers.
 
 ```sh
-python -I -c "from pathlib import Path; Path('dist/audit-wheels').mkdir(exist_ok=False)"
-python -I -m pip download --only-binary=:all: --require-hashes --dest dist/audit-wheels -r requirements-audit.txt
-python -I -m pip install --no-index --find-links dist/audit-wheels --only-binary=:all: --require-hashes -r requirements-audit.txt
-python -I -m pip_audit --strict --disable-pip --require-hashes --progress-spinner off -r dist/runtime-requirements.txt
-python -I scripts/verify_distribution.py --audit-locks requirements-build.txt requirements-audit.txt --audit-output dist/tooling-requirements.txt
-python -I -m pip_audit --strict --disable-pip --require-hashes --progress-spinner off -r dist/tooling-requirements.txt
+python -I -S scripts/tool_environment.py audit-setup
+python -I -S scripts/tool_environment.py audit
 ```
 
 Review the diff, then stage the intended release files with `git add` and run:
 
 ```sh
-python -I scripts/security_checks.py
+python -I -S scripts/tool_environment.py source-check
 ```
 
 The gate reads the current Git index and copies its regular UTF-8 files into a temporary snapshot through the reviewed bounded reader. Copied bytes must match indexed Git blobs. Unstaged changes, unresolved index entries, missing/linked files, prohibited paths and coverage failures reject the check. CRLF conversion or clean filters that make working-tree bytes differ from indexed bytes are conservatively rejected; use an exact-byte checkout for this publication gate. Git environment overrides cannot select a different index or repository.
 
 The isolated scanner processes files serially with the pinned detect-secrets configuration. It disables credential verification and inline allowlisting, verifies the detector/filter set, and bounds input, output and subprocess lifetime. Findings are summarized without values or filenames. Investigate privately; do not weaken the gate to obtain a green result. It scans the selected tracked snapshot, not untracked files or all repository history.
 
-Run the gate with `python -I` as shown. Helpers load only named reviewed modules; adding the checkout to Python's import path would allow unrelated files to shadow dependencies. Tests and build steps execute reviewed project code and must not be used to assess an arbitrary untrusted repository.
+Run the named tasks with `python -I -S` as shown. The outer launcher uses only the standard library before constructing a fresh environment; its children use isolated Python with the reviewed installed dependencies available. Helpers load only named reviewed modules. The test runner imports the reviewed project explicitly; tests and build steps execute reviewed code and must not be used to assess an arbitrary untrusted repository. The source gate supports system Git locations rather than searching the caller's PATH; unsupported custom installations fail closed.
+
+Task errors do not echo arbitrary command arguments, paths or child diagnostics. Validated task/test summaries preserve the result and expected platform skips. The environment policy prevents automatic key inheritance; it cannot prevent a malicious dependency or process with your operating-system permissions from reading files or accessing your keychain. Use a separate account/runner without live production credentials for stronger separation.
 
 ## Updating dependencies
 

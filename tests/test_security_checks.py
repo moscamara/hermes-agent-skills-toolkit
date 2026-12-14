@@ -218,19 +218,33 @@ class SecurityChecksTests(unittest.TestCase):
         with patch.object(checks, 'captured_command', return_value=b'/different-root\n'), patch.object(checks, 'git_executable', return_value='trusted-git'):
             with self.assertRaises(checks.GateFailure):
                 checks.tracked_paths(self.root)
+        homes = []
+        inherited = {'GIT_INDEX_FILE': self.synthetic, 'GIT_WORK_TREE': self.synthetic,
+                     'GIT_CONFIG_PARAMETERS': self.synthetic,
+                     'PYTHONPATH': self.synthetic, 'PYTHONHOME': self.synthetic,
+                     'GITHUB_TOKEN': self.synthetic, 'CUSTOM_PRIVATE_VALUE': self.synthetic,
+                     'SSH_AUTH_SOCK': self.synthetic, 'HTTPS_PROXY': self.synthetic}
         def child(*args, env, **kwargs):
-            self.assertFalse(any(key.upper().startswith('GIT_') for key in env))
-            self.assertNotIn('PYTHONPATH', env)
-            self.assertNotIn('PYTHONHOME', env)
+            for key in inherited:
+                self.assertNotIn(key, env)
+            self.assertNotIn(self.synthetic, repr(env))
+            self.assertEqual(env['GIT_CONFIG_NOSYSTEM'], '1')
+            self.assertEqual(env['GIT_TERMINAL_PROMPT'], '0')
+            homes.append(Path(env['HOME']))
+            self.assertTrue(homes[-1].is_dir())
+            configuration = Path(env['GIT_CONFIG_GLOBAL'])
+            self.assertTrue(configuration.is_relative_to(homes[-1].parent))
+            self.assertEqual(configuration.read_bytes(), b'')
             self.assertEqual(kwargs['timeout'], checks.PROCESS_TIMEOUT)
             self.assertEqual(kwargs['max_output_bytes'], checks.MAX_OUTPUT_BYTES)
             return 0, b'fixture', b''
-        with patch.dict(os.environ, {'GIT_INDEX_FILE': self.synthetic, 'GIT_WORK_TREE': self.synthetic,
-                                     'PYTHONPATH': self.synthetic, 'PYTHONHOME': self.synthetic}):
+        with patch.dict(os.environ, inherited, clear=True):
             with patch.object(checks, 'run_bounded', child):
-                self.assertEqual(checks.captured_command(['git'], self.root), b'fixture')
+                self.assertEqual(checks.captured_command([checks.sys.executable], self.root), b'fixture')
+        self.assertEqual(len(homes), 1)
+        self.assertFalse(homes[0].exists())
 
-    def test_git_resolution_skips_candidate_and_relative_path_entries(self):
+    def test_git_resolution_ignores_caller_path_and_rejects_unsafe_candidates(self):
         name = 'git.exe' if os.name == 'nt' else 'git'
         trusted = Path(self.temporary.name) / 'trusted-bin'
         trusted.mkdir()
@@ -238,10 +252,12 @@ class SecurityChecksTests(unittest.TestCase):
             executable = directory / name
             executable.write_bytes(b'fixture; never executed\n')
             executable.chmod(0o700)
-        unsafe = [str(self.root), '', '.', 'relative', str(self.root / 'bin')]
-        with patch.object(os, 'get_exec_path', return_value=unsafe + [str(trusted)]):
+        unsafe = [str(self.root / name), '', name, str(Path('relative') / name),
+                  str(self.root / 'bin' / name)]
+        with patch.object(checks, 'trusted_git_candidates', return_value=unsafe + [str(trusted / name)]), \
+                patch.object(os, 'get_exec_path', side_effect=AssertionError('Caller PATH must not be used')):
             self.assertEqual(checks.git_executable(self.root), str((trusted / name).resolve()))
-        with patch.object(os, 'get_exec_path', return_value=unsafe):
+        with patch.object(checks, 'trusted_git_candidates', return_value=unsafe):
             with self.assertRaises(checks.GateFailure):
                 checks.git_executable(self.root)
         try:
@@ -249,9 +265,27 @@ class SecurityChecksTests(unittest.TestCase):
             alias.symlink_to(self.root, target_is_directory=True)
         except OSError:
             return
-        with patch.object(os, 'get_exec_path', return_value=[str(alias)]):
+        with patch.object(checks, 'trusted_git_candidates', return_value=[str(alias / name)]):
             with self.assertRaises(checks.GateFailure):
                 checks.git_executable(self.root)
+
+    def test_system_git_runs_with_isolated_configuration(self):
+        # This invokes only the trusted system Git's version command. It also
+        # exercises native Program Files lookup on Windows, without account or
+        # repository access and without requiring detect-secrets installation.
+        inherited = {'PATH': str(self.root), 'GIT_EXEC_PATH': str(self.root),
+                     'GIT_CONFIG_GLOBAL': str(self.root / 'missing-config'),
+                     'GIT_ASKPASS': self.synthetic, 'SSH_AUTH_SOCK': self.synthetic,
+                     'ProgramFiles': str(self.root), 'ProgramFiles(x86)': str(self.root),
+                     'ProgramW6432': str(self.root), 'SystemRoot': str(self.root),
+                     'WINDIR': str(self.root)}
+        with patch.dict(os.environ, inherited, clear=True):
+            executable = checks.git_executable(self.root)
+            self.assertTrue(Path(executable).is_absolute())
+            self.assertFalse(Path(executable).is_relative_to(self.root))
+            output = checks.captured_command([executable, '--version'], self.root)
+        self.assertTrue(output.startswith(b'git version '))
+        self.assertNotIn(self.synthetic.encode(), output)
 
     def test_process_failures_output_limits_and_timeouts_are_redacted(self):
         for result in [(1, self.synthetic.encode(), b''), (0, b'', self.synthetic.encode())]:
@@ -277,6 +311,7 @@ class SecurityChecksTests(unittest.TestCase):
     def test_isolated_gate_does_not_import_root_or_script_shadow_modules(self):
         checkout = Path(self.temporary.name) / 'isolated-checkout'
         for relative in ['scripts/security_checks.py', 'scripts/process_limits.py',
+                         'scripts/tool_environment.py',
                          'skillguard/policy.py', 'skillguard/filesystem.py']:
             target = checkout / relative
             target.parent.mkdir(parents=True, exist_ok=True)

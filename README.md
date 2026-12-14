@@ -2,7 +2,7 @@
 
 An independent, early-stage toolkit for reviewing and maintaining reusable AI agent skills. It is not affiliated with Nous Research or OpenAI.
 
-**Status:** v0.1.3 development preview. SkillGuard performs bounded local checks; it is not a security boundary. The [verification report](docs/TEST_REPORT.md) records actual outcomes, and the [security review](docs/SECURITY_REVIEW.md) explains findings and remaining limits. No production certification or external adoption is claimed.
+**Status:** v0.1.4 development preview. SkillGuard performs bounded local checks; it is not a security boundary. The [verification report](docs/TEST_REPORT.md) records actual outcomes, and the [security review](docs/SECURITY_REVIEW.md) explains findings and remaining limits. The [publication exposure review](docs/PUBLICATION_EXPOSURE.md) separately covers accessible history and logs. No production certification or external adoption is claimed.
 
 ## Why this exists
 
@@ -13,16 +13,18 @@ Agent skills combine natural-language instructions, scripts and metadata. Before
 Use Python 3.11 or newer, a fresh virtual environment, and a trusted working directory. Python 3.10 is no longer supported; see the [Python support table](https://devguide.python.org/versions/). Start with no existing `dist/` directory. After activating the virtual environment, run:
 
 ```sh
-python -I -c "from pathlib import Path; Path('dist/dependency-wheels').mkdir(parents=True, exist_ok=False)"
-python -I -m pip download --only-binary=:all: --require-hashes --dest dist/dependency-wheels -r requirements-build.txt -r requirements-runtime.txt
-python -I -m pip install --no-index --find-links dist/dependency-wheels --only-binary=:all: --require-hashes -r requirements-build.txt -r requirements-runtime.txt
-python -I scripts/verify_distribution.py --build --wheelhouse dist/dependency-wheels
-python -I scripts/verify_distribution.py --wheelhouse dist/dependency-wheels
-python -I -m pip install --no-index --no-deps --require-hashes -r dist/verified-wheel.txt
-python -I -m skillguard check skills --strict
+python -I -S scripts/tool_environment.py setup
+python -I -S scripts/tool_environment.py build
+python -I -S scripts/tool_environment.py verify
+python -I -S scripts/tool_environment.py install
+python -I -S scripts/tool_environment.py bundled-check
 ```
 
+The fixed-task launcher starts with isolated Python and site initialization disabled (`-I -S`), then constructs a clean environment before starting pip, the verifier or other reviewed tools. It accepts only named maintenance tasks, with no arbitrary command or argument passthrough. No caller variables are copied: home/configuration/cache/temp paths are fresh, Git/pip configuration is disabled or redirected, and proxy credentials, API keys and authentication-agent addresses are not inherited. OS and executable paths are constructed from trusted system locations. See [credential boundaries](docs/CREDENTIAL_SECURITY.md).
+
 The download retrieves wheels matching reviewed SHA-256 locks. Build and installation then use local wheels without an index. The verifier checks archive structure, exact contents, source-byte equality, metadata and wheel `RECORD` hashes before installing the built wheel in a separate temporary environment. It writes `dist/verified-wheel.txt` only after installed-wheel checks pass. Review the checkout and dependency changes before any build: a build backend is executable code. Hashes constrain identity; they do not establish that an upstream package is benign. A conventional `pip install .` does not apply these locks and checks.
+
+This environment policy does not isolate the host filesystem, keychain or network. Use a trusted interpreter and reviewed checkout, preferably on a dedicated account or runner without production key files. Direct commands outside the launcher do not gain its environment policy. Networks that require an authenticated proxy or nonstandard package/Git setup are deliberately unsupported rather than silently inheriting credentials.
 
 ## Inspect a skill collection
 
@@ -91,7 +93,7 @@ Baselines must be outside the candidate tree, contain unique portable paths and 
 
 CI covers Linux with Python 3.11 through 3.15, plus macOS 15 ARM64 and Windows with Python 3.15. Each job builds and verifies distributions, tests an offline installed wheel outside the checkout, runs regressions and strictly checks the three bundled skills. Platform-specific skips are reported explicitly. The macOS job uses GitHub's standard macos-15 image; tested OS versions are reported rather than inferred from a latest label.
 
-The Ubuntu/Python 3.12 job also audits resolved runtime artifacts and every locked build/audit dependency version. A separate bounded secret gate scans staged tracked source with credential verification disabled, all 27 pinned detector plugins enabled, and no inline allowlist suppression. It rejects index/worktree differences rather than declaring a different snapshot clean. Its reviewed helper code and interpreter must be trusted; it is not a sandbox for an untrusted repository.
+The Ubuntu/Python 3.12 job also audits resolved runtime artifacts and every locked build/audit dependency version. Maintenance tasks use the same clean launcher in CI and local instructions. A separate bounded secret gate scans staged tracked source with credential verification disabled, all 27 pinned detector plugins enabled, and no inline allowlist suppression. It rejects index/worktree differences rather than declaring a different snapshot clean. Its reviewed helper code and interpreter must be trusted; it is not a sandbox for an untrusted repository.
 
 Dependencies have version and artifact-hash locks. Actions use full commit IDs, checkout credentials are not persisted, and the workflow token has read-only repository access. Dependabot proposes updates and weekly CI repeats checks and advisory lookups. A passing advisory query covers known reports at that time only.
 

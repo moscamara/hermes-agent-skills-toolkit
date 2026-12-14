@@ -1,4 +1,16 @@
-# Verification report — v0.1.3 development preview
+# Verification report — v0.1.4 credential hardening preview
+
+## Current v0.1.4 verification
+
+Review date: 2026-12-15 (Australia/Adelaide). This revision starts from 5f4273ad3d37a66452525c2b29b8bd187a9e5892. It adds constructed maintainer environments, a fixed-task standard-library launcher, private temporary storage, fixed system Git discovery and redacted failure boundaries. Account controls and publication exposure are reported separately in [CREDENTIAL_SECURITY.md](CREDENTIAL_SECURITY.md) and [PUBLICATION_EXPOSURE.md](PUBLICATION_EXPOSURE.md).
+
+The fixed-task launcher completed 160 distinct methods locally on Linux: 159 passed and one expected Windows-only Job Object skip. The bundled-check task reported 3 skills / 3 files / zero findings. The same seven-job native matrix is required for this revision, including actual Windows known-folder discovery, fixed system Git and poisoned-environment regressions. The current native run is pending; configuration alone is not evidence of success.
+
+Fresh Bandit 1.9.4 analysis of all 14 Python files reported 14 findings: 0 High, 2 Medium and 12 Low, with no parse errors, skipped checks or suppressions. The two Medium findings are B506 on the reviewed SafeLoader subclass and B108 on the explicit /tmp parent used with securely created unique TemporaryDirectory children. Low findings concern intentional subprocess tooling/synthetic tests and deterministic fixture randomness. Each finding was reviewed, with none unresolved in the stated scope. The raw scanner exit remains 1.
+
+The publication audit independently covers the accessible prior snapshot; its 967 hexadecimal findings were individually classified as Git object identifiers, not suppressed or represented as a zero-finding raw scan. Real credentials were not requested, retrieved or verified.
+
+## Historical v0.1.3 verification
 
 Review date: 2026-12-14. Starting implementation: `76a0a21fd93aa13f763bfe3963b774aaff4e848a` (v0.1.2).
 

@@ -21,10 +21,8 @@ import json
 import os
 from pathlib import Path
 import re
-import shutil
 import stat
 import subprocess
-import tempfile
 import unicodedata
 
 
@@ -45,6 +43,10 @@ safe_relative = reviewed_module('policy').safe_relative
 filesystem = reviewed_module('filesystem')
 is_link, walk_tree = filesystem.is_link, filesystem.walk_tree
 run_bounded = reviewed_module('process_limits', 'scripts').run_bounded
+tool_environment = reviewed_module('tool_environment', 'scripts')
+isolated_tool_environment = tool_environment.isolated_tool_environment
+private_tool_directory = tool_environment.private_tool_directory
+trusted_git_candidates = tool_environment.trusted_git_candidates
 
 
 MAX_FILES = 512
@@ -114,34 +116,31 @@ def require(condition):
 
 def captured_command(command, cwd):
     """Bound output while produced and never echo captured child diagnostics."""
-    environment = {key: value for key, value in os.environ.items()
-                   if not key.upper().startswith('GIT_')
-                   and key not in {'PYTHONPATH', 'PYTHONHOME'}}
-    environment.update(PYTHONUTF8='1', PYTHONIOENCODING='utf-8')
-    returncode, data, errors = run_bounded(
-        command, cwd=cwd, env=environment, timeout=PROCESS_TIMEOUT,
-        max_output_bytes=MAX_OUTPUT_BYTES,
-    )
+    with isolated_tool_environment() as environment:
+        returncode, data, errors = run_bounded(
+            command, cwd=cwd, env=environment, timeout=PROCESS_TIMEOUT,
+            max_output_bytes=MAX_OUTPUT_BYTES,
+        )
     require(returncode == 0 and not errors and len(data) <= MAX_OUTPUT_BYTES)
     return data
 
 
 def git_executable(root):
-    """Resolve Git without current-directory or relative PATH lookup."""
+    """Resolve a system Git without consulting the caller's PATH."""
     root = Path(root).resolve()
-    program = 'git.exe' if os.name == 'nt' else 'git'
-    for value in os.get_exec_path():
-        directory = Path(value)
-        if not directory.is_absolute() or directory.is_relative_to(root):
+    for candidate in trusted_git_candidates():
+        candidate = Path(candidate)
+        if not candidate.is_absolute():
             continue
-        # An absolute filename also avoids implicit cwd insertion by which on
-        # older Windows/Python versions. Do not select cmd/bat wrappers.
-        found = shutil.which(str(directory / program), path='')
-        if found is not None:
-            executable = Path(found).resolve()
-            if executable.is_absolute() and not executable.is_relative_to(root):
-                return str(executable)
-    raise GateFailure('A trusted absolute Git executable is unavailable.')
+        try:
+            executable = candidate.resolve(strict=True)
+        except OSError:
+            continue
+        if (executable.is_file() and os.access(executable, os.X_OK)
+                and not executable.is_relative_to(root)
+                and (os.name != 'nt' or executable.suffix.lower() == '.exe')):
+            return str(executable)
+    raise GateFailure('A trusted system Git executable is unavailable.')
 
 
 def tracked_paths(root):
@@ -268,7 +267,7 @@ def check_tracked(root):
     root = Path(root).absolute()
     indexed = tracked_paths(root)
     paths = set(indexed)
-    with tempfile.TemporaryDirectory(prefix='skillguard-source-check-') as temporary:
+    with private_tool_directory('skillguard-source-check-') as temporary:
         destination = Path(temporary)
         stage_tracked(root, destination, indexed)
         # The pinned scan_files/CLI creates a CPU-count-sized multiprocessing

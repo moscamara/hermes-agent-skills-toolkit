@@ -1,68 +1,55 @@
-# ผลตรวจความพร้อมก่อนเผยแพร่ — v0.1.3
+# ความพร้อมด้านความปลอดภัยและการเผยแพร่ — v0.1.4
 
-วันที่ตรวจ: 14 ธันวาคม 2026
+วันที่ตรวจ: 15 ธันวาคม 2026 (Australia/Adelaide)
 
-## สถานะ
+## สถานะและขอบเขต
 
-รอบนี้เป็น deep security review ต่อจาก v0.1.2 และแก้ทั้งตัว CLI, การอ่านไฟล์, ตัวตรวจแพ็กเกจ และระบบ CI เป้าหมายคือเปิดเผยซอร์สในฐานะ **development preview ที่ระบุข้อจำกัดตามจริง**
+รอบนี้ต่อจาก commit `5f4273ad` โดยแก้การส่งต่อ credentials ในเครื่องมือ maintainer และตรวจข้อมูลที่จะมองเห็นเมื่อเผยแพร่บน GitHub เพิ่มเติม เป้าหมายคือ development preview ที่ระบุขอบเขตตามจริง ไม่ใช่การรับรองความปลอดภัย 100% ของบัญชี เครื่อง หรือ API keys ทุกแห่ง
 
-ชุดแก้ล่าสุดผ่านทั้งการทดสอบในเครื่องและ CI จริงครบทั้ง 7 ชุดแล้ว จากผลที่ตรวจ **ไม่พบประเด็นค้างที่ขวางการเปิด Public ในฐานะ development preview ภายใต้ขอบเขตที่ระบุ** ผลนี้ไม่ใช่การรับรองว่าปลอดภัยทุกกรณี และ repository ยังเป็น Private ณ เวลาตรวจ
+ตัว repository ยังเป็น Private การตั้งค่าบัญชีและ branch protection เป็นงานแยกจากโค้ด จึงไม่ใช้ผลทดสอบผ่านแทนหลักฐานว่าเปิดมาตรการเหล่านั้นแล้ว
 
-หลักฐาน implementation คือ commit [1d2b2246](https://github.com/moscamara/hermes-agent-skills-toolkit/commit/1d2b2246f021deefaef10bcc498a83caaed701f9) และ [CI run 49295953298](https://github.com/moscamara/hermes-agent-skills-toolkit/actions/runs/49295953298) ซึ่งอ่าน log ครบทุก job แล้ว การอัปเดตรายงานฉบับนี้เป็นการแก้เอกสารเท่านั้น ไม่เปลี่ยนโค้ด Python, tests, dependency locks หรือ workflow
+## การแก้ใน v0.1.4
 
-## ปัญหาที่แก้
-
-| ประเด็น | สิ่งที่เปลี่ยน |
+| ประเด็น | การแก้ |
 |---|---|
-| สลับโฟลเดอร์เป็น symlink ระหว่างตรวจ | ระบบ POSIX ที่รองรับอ่านผ่าน directory descriptors พร้อมตรวจ identity; ระบบอื่นตรวจซ้ำแบบ portable และปฏิเสธเมื่อพบความเปลี่ยนแปลงที่ตรวจจับได้ |
-| JSON ขนาดเล็กขยายเป็น object จำนวนมาก | ตรวจโครงสร้างก่อน parse; payload 3.95 MB เดิมใช้ peak RSS ประมาณ 163.5 MiB ในกรณีที่ปฏิเสธได้ตามปกติ รุ่นใหม่ประมาณ 20.4 MiB ในการทดลองเดียวกัน |
-| สร้าง manifest ใหญ่เกินกว่าที่อ่านกลับได้ | ตรวจขนาดของ bytes ที่จะเขียนจริง รวม newline; เกินขอบเขตแล้วไม่ส่ง manifest ออก stdout |
-| ตัวอักษรควบคุมที่ซ่อนใน YAML escapes | ตรวจค่าหลัง decode รวม key และ collection ที่ซ้อนกัน |
-| Secret ปรากฏใน error ของ CLI arguments | ใช้ข้อความผิดพลาดทั่วไป ไม่สะท้อนค่าที่รับมา |
-| ชื่อไฟล์กำกวมหรือชนกันข้ามระบบ | บังคับ SKILL.md ตรงตัว ตรวจ reserved names, trailing dot/space และการชนกันจาก case/Unicode |
-| Windows รายงานเวลาไฟล์ต่างกันระหว่าง stat กับ fstat | เปรียบเทียบ identity และ metadata ที่มีความหมายตรงกันระหว่าง API พร้อมรักษาการตรวจ metadata เต็มชุดภายใน API เดียวกัน; ยืนยันด้วย Windows จริง |
-| แพ็กเกจมีไฟล์หรือ dependency ส่วนเกิน | ตรวจรายการและ bytes เทียบ source, metadata, entry point, dependency graph และ RECORD ก่อนติดตั้ง |
-| ชื่อดิบใน ZIP ถูก parser ปรับก่อนตรวจ | ตรวจ raw name และ encoding ก่อน normalize หรือ truncate ที่ NUL ทำให้ชื่อที่ผิดกฎไม่เลี่ยงการตรวจบน Windows |
-| ZIP/TAR ใช้หน่วยความจำก่อนตรวจ limit | ตรวจ central directory/PAX ล่วงหน้าและคลาย gzip เป็นช่วงที่จำกัดขนาด |
-| Pin version โดยไม่ตรวจ artifact | เพิ่ม SHA-256 locks, binary-only download, offline build/install และ installer รุ่นที่ตรวจไว้ |
-| ตัวตรวจ secrets อ่านคนละชุดกับไฟล์ที่จะ commit | ตรวจ bytes กับ Git index ก่อน scan; ไม่ยอมผ่านเมื่อ working tree กับ staged content ต่างกัน |
-| ตัวตรวจเอง import หรือเรียกเครื่องมือผิดที่ | ใช้ isolated Python, โหลดเฉพาะ helper ที่รีวิว และหา Git ด้วย absolute path ที่อยู่นอก candidate |
-| subprocess ใช้ output/process เกินขอบเขต | จำกัด output ขณะเกิดขึ้น, ทำงาน serial, timeout และเก็บกวาด process/pipe ที่เกี่ยวข้อง |
+| Key ใน environment หลุดไปยังโปรแกรมลูก | สร้าง environment ใหม่โดยไม่คัดลอกตัวแปรจากผู้เรียก รวมชื่อ key ที่ยังไม่รู้จัก proxy credentials และ agent sockets |
+| โปรแกรมอ่าน configuration/credentials จาก home เดิม | สร้าง home, config, cache, temp และ netrc ใหม่สำหรับแต่ละงาน ปิดหรือชี้ Git/pip configuration ไปที่พื้นที่ว่าง |
+| คำสั่งเริ่มต้นโหลด dependency ก่อนล้าง environment | ใช้ตัวเรียกงานจาก standard library ด้วย `python -I -S` แล้วจึงเริ่ม pip, verifier, tests และ audit ใน environment ใหม่ |
+| PATH หรือค่าตำแหน่งโฟลเดอร์ถูกเปลี่ยน | ใช้ตำแหน่ง Git ของระบบและ native Windows folder APIs โดยไม่เชื่อค่าที่ส่งมาจาก environment |
+| Venv/ensurepip และ snapshot ยังรับค่าของเครื่องเดิม | ย้าย bootstrap ไปทำในโปรแกรมลูกที่ล้าง environment แล้ว และสร้างพื้นที่ทำงานจากตำแหน่ง OS ที่กำหนดไว้ |
+| Error สะท้อน arguments, path หรือ output ภายใน | ใช้ข้อความผิดพลาดทั่วไป จำกัด output/เวลาของโปรแกรมลูก และรายงานเฉพาะผลที่ผ่านการตรวจรูปแบบ |
 
-## หลักฐานที่มี
+คำสั่ง maintainer รับเฉพาะชื่องานที่กำหนด ไม่มีช่องให้ส่ง shell command, executable, module หรือ arguments เพิ่มตามอำเภอใจ ขั้นตอนติดตั้งและ CI ใช้ตัวเรียกงานชุดเดียวกัน ดูคำสั่งใน README และ CONTRIBUTING
 
-มี **140 test methods ที่แตกต่างกัน** ทดสอบซ้ำใน 7 สภาพแวดล้อม รวมผ่าน 964 executions และข้ามตามข้อจำกัดของ platform 16 executions ไม่มี test ล้มเหลว
+## ผลทดสอบ
 
-| สภาพแวดล้อม | Python ที่รันจริง | ผ่าน / ข้าม |
-|---|---|---|
-| Ubuntu 5 ชุด | 3.11.18, 3.12.16, 3.13.18, 3.14.10, 3.15.2 | แต่ละชุด 139 / 1 |
-| macOS 15.8.3 ARM64 | 3.15.2 | 137 / 3 |
-| Windows x64 | 3.15.2 | 132 / 8 |
+ตัวเรียกงานฉบับใหม่ผ่าน 160 test methods บน Linux: ผ่าน 159 และข้าม 1 กรณี Windows Job Objects ที่ต้องใช้ Windows จริง การตรวจ skill ตัวอย่างรายงาน 3 skills / 3 files / zero findings ผล native CI ของ revision นี้ยังรอการรันจริงครบทั้ง 7 ชุด โดยจะบันทึกตามหลักฐานใน [TEST_REPORT.md](TEST_REPORT.md)
 
-รายการที่ข้ามเกี่ยวกับ API เฉพาะระบบ เช่น Windows Job Objects บน Linux, Linux descriptor accounting บนระบบอื่น, FIFO/POSIX descriptor traversal บน Windows และ fixture ชื่อไฟล์ต่าง case บน filesystem ที่มองเป็นชื่อเดียวกัน รายชื่อและเหตุผลครบถ้วนอยู่ใน TEST_REPORT.md ไม่ได้นับรายการที่ข้ามว่าผ่าน
+Bandit 1.9.4 ตรวจ Python ทั้ง 14 ไฟล์ พบ 14 findings: High 0, Medium 2 และ Low 12 ตรวจรายจุดแล้วไม่เหลือประเด็นที่ยังอธิบายไม่ได้ในขอบเขตนี้ Medium เกี่ยวกับ SafeLoader subclass และการใช้ /tmp เป็น parent ของ temporary directories ที่สร้างชื่อใหม่อย่างปลอดภัย Raw exit code ยังเป็น 1 ไม่มีการปิดกฎเพื่อให้ผลดูสะอาด
 
-ทุก job ผ่าน offline build, ตรวจ wheel/sdist, ติดตั้ง wheel ทดสอบนอก checkout และตรวจตัวอย่าง skill ทั้ง 3 แบบ strict โดยไม่ได้รันเนื้อหา การทดสอบ cleanup ของ Windows Job Objects และ subprocess ผ่านบน Windows จริง นอกจากนี้ CI รอบก่อนหน้าผ่าน macOS 26.7.3 ARM64 ด้วยโค้ด Python และ tests ชุดเดียวกันแล้ว
+## การตรวจข้อมูลที่จะเผยแพร่
 
-Source gate ตรวจไฟล์ปัจจุบันทั้ง 35 ไฟล์กับ Git index ก่อน scan: ไม่พบ secret ที่ detectors ตรวจจับได้ โดยไม่ส่ง credential ไปลองกับ provider และไม่ให้ inline allowlist ซ่อนผล
+ตรวจ snapshot ที่ commit `5f4273ad` ครอบคลุม 18 Actions runs, 77 jobs และ logs ที่มีให้ดาวน์โหลด 76 ชุด รวมถึง 15 commits, 13 trees, file blobs ที่ตรวจ hash แล้ว 98 ตัว, PRs 2 รายการ และ conversation comments 2 รายการ ไม่พบ artifacts, releases หรือ tag refs ที่ต้องดาวน์โหลดเพิ่มเติม
 
-ประวัติที่ตรวจครอบคลุม 9 commits ที่เก็บไว้, 7 trees และ 49 file blobs ซึ่งตรวจ Git object hash ก่อน scan รวมถึงข้อความ commit, paths, refs และ metadata ผู้เขียน ใช้ 27 detectors โดยไม่ตรวจ credential กับ provider และไม่ยอมให้ inline allowlist ซ่อนผล: ไม่พบ findings ในขอบเขตนี้ ไม่ใช่การรับรองว่าเข้าถึง dangling/deleted objects ทุกตัวได้
+เครื่องมือ 27 detectors ตรวจข้อมูล 299 ชุด รวม 6,129,502 bytes พบ high-entropy hexadecimal 967 occurrences ซึ่งตรวจที่มาเป็นรายจุดแล้วว่าทั้งหมดเป็น Git object identifiers 171 ค่าที่มีหลักฐานยืนยัน **ไม่มี finding ที่ยังอธิบายไม่ได้ และไม่พบ credential จริงในขอบเขตนี้** ไม่ได้ปิด detector หรือใส่ allowlist เพื่อให้ผลดูสะอาด
 
-Dependency audit ตรวจ runtime PyYAML 6.0.4 และรายการ tooling ที่ lock ไว้ 35 packages ไม่พบช่องโหว่ที่มีรายงานในเวลาที่ตรวจ และไม่มี packages ที่ถูกข้าม จำนวนสองกลุ่มนี้มีส่วนซ้ำกัน
+Log ที่ไม่มีมีเพียง job ที่ถูกยกเลิกก่อนรันและมีศูนย์ขั้นตอน ตรวจสอบรายละเอียดและข้อจำกัดได้ใน [PUBLICATION_EXPOSURE.md](PUBLICATION_EXPOSURE.md) ผลนี้ไม่ครอบคลุมข้อมูลที่ถูกลบ ไม่ถูกแสดง หมดอายุ หรือถูก GitHub ปิดบังไว้
 
-Bandit 1.9.4 รายงาน 12 findings: High 0, Medium 1 และ Low 11 ตรวจเหตุผลครบทุกจุดแล้วและไม่เหลือประเด็นค้างในขอบเขตนี้ โดย Medium เป็นการเรียก custom loader ที่สืบทอดจาก SafeLoader ส่วน Low เกี่ยวกับ subprocess ที่ควบคุม argument และข้อมูลสุ่มจำลองใน tests ไม่มีการปิดกฎเพื่อให้ผลดูสะอาด และ raw exit code ของ Bandit ยังเป็น 1 จึงไม่อ้างว่า scanner รายงานศูนย์ findings
+## สิทธิ์และการตั้งค่าที่ตรวจได้
 
-รายละเอียดผลทดสอบและผล CI ที่ยืนยันแล้วให้อ้างอิง [TEST_REPORT.md](TEST_REPORT.md) เป็นหลัก ส่วนขอบเขต finding และวิธีวัดอยู่ใน [SECURITY_REVIEW.md](SECURITY_REVIEW.md)
+- Connector รายงานการเข้าถึงแบบเลือก repository และรายการที่เข้าถึงได้มีโปรเจกต์นี้เพียงแห่งเดียว
+- Workflow ขอสิทธิ์อ่าน repository และไม่อ้างอิง API secrets ของผู้ใช้
+- GitHub รายงานว่า `main` ยังไม่มี branch protection และไม่บังคับ required status checks
+- Ruleset ของ private repository ติดข้อจำกัดแพลนตามข้อความตอบกลับของ GitHub ไม่ได้เปลี่ยนแพลนหรือเปิด Public เพื่อข้ามข้อจำกัด
+- การตรวจ 2FA/passkey, sessions และ settings ที่ต้องใช้หน้าเว็บยังไม่เสร็จ เพราะ browser สำหรับตั้งค่าบัญชีอยู่ที่หน้า sign-in
+- ไม่ได้อ่าน ทดสอบ หรือหมุนเวียน API key จริง จึงยังไม่ยืนยันสิทธิ์และวงเงินของ key ที่ผู้ให้บริการภายนอก
 
-## ข้อจำกัดที่ยังต้องรักษา
+รายการตั้งค่าที่เตรียมไว้มี branch rule สำหรับ main, ชื่อ required checks ทั้ง 7 ชุดพร้อม GitHub Actions integration ID ที่อ่านจาก API, default token แบบ read-only และการจำกัดการรัน workflow จากผู้ร่วมงานภายนอก อยู่ใน [CREDENTIAL_SECURITY.md](CREDENTIAL_SECURITY.md) รายการที่ยังไม่บังคับใช้ไม่ได้ถูกอ้างว่าเปิดแล้ว
 
-ต้องตรวจโฟลเดอร์ที่แยกเตรียมไว้และไม่มีโปรเซสอื่นแก้ไขพร้อมกัน แม้ POSIX จะป้องกัน active path swaps ได้ดีขึ้น แต่ยังไม่ใช่ atomic snapshot และอาจไม่เห็นการแก้ไข subtree ที่ตรวจเสร็จไปแล้ว Windows ไม่ได้มี atomic guarantees เท่ากับ POSIX backend
+## ข้อจำกัดที่ต้องรักษา
 
-เครื่องมือนี้ไม่ได้ตรวจพบ secret ทุกชนิด, personal information ทุกแบบ, malware หรือ prompt injection และไม่ได้อนุมัติให้รัน skill ที่ผ่านการตรวจ Hash ยืนยันการเปลี่ยน bytes เมื่อเทียบกับ baseline ที่เชื่อถือได้ ไม่ยืนยันเจ้าของหรือความปลอดภัยของเนื้อหา
+การล้าง environment ไม่ได้ตัดสิทธิ์โปรเซสในการอ่านไฟล์ของบัญชีเดียวกัน ไม่ได้แยก keychain, network หรือ kernel และไม่ป้องกัน interpreter ที่ถูกแก้ไข ควรใช้บัญชีหรือ runner แยกที่ไม่มี key/ไฟล์ production เมื่อรัน build หรือ tests
 
-การตรวจนี้ใช้ AI-assisted maintainer review ไม่ใช่ independent human audit, penetration test หรือ Codex Security Cloud scan ยังไม่มีผลทดสอบโหลดและรันจริงใน Hermes/Codex รุ่นที่ระบุ และไม่อ้างว่ามีผู้ใช้ภายนอกหรือ production certification
+การตรวจ skill ต้องทำกับชุดไฟล์ที่แยกเตรียมไว้และไม่มีโปรเซสอื่นแก้ไขพร้อมกัน เครื่องมือยังไม่ใช่ malware detector หรือระบบอนุมัติให้รัน skill ที่ผ่านผลตรวจ Hash ยืนยัน bytes เทียบกับ baseline ที่เชื่อถือได้ ไม่ยืนยันเจ้าของหรือความปลอดภัยของเนื้อหา
 
-## การดูแลต่อ
-
-ใช้ Python 3.11 ขึ้นไป, ทำตามขั้นตอน hash-locked installation ใน README, รักษา CI และ scheduled advisory checks และเปิด private vulnerability reporting เมื่อเปลี่ยนเป็น Public โดยใช้แนวทางใน SECURITY.md
-
-การเปิดซอร์สหรือผลตรวจผ่านไม่ได้รับประกันการคัดเลือกเข้าโครงการสนับสนุน open source การสมัครควรอ้างบทบาท maintainer, การใช้งาน และผลกระทบที่มีหลักฐานจริง
+ไม่มีการอ้าง independent human audit, penetration test, Codex Security Cloud scan หรือการทดสอบรันจริงใน Hermes/Codex รุ่นที่ระบุ การเปิดซอร์สหรือผลตรวจผ่านไม่รับประกันการคัดเลือกเข้าโครงการสนับสนุน open source

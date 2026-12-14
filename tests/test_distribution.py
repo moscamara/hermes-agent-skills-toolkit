@@ -11,7 +11,6 @@ import stat
 import struct
 import tarfile
 import tempfile
-from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 import zipfile
@@ -39,6 +38,7 @@ class DistributionTests(unittest.TestCase):
             "PyYAML==6.0.4 --hash=sha256:" + "a" * 64 + "\n", encoding="utf-8")
         for name in ["skillguard/__init__.py", "skillguard/__main__.py",
                      "skillguard/new_helper.py", "scripts/verify_distribution.py",
+                     "scripts/tool_environment.py", "tests/test_tool_environment.py",
                      "tests/test_skillguard.py", "docs/review.md", "skills/demo/SKILL.md"]:
             path = self.root / name
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -150,6 +150,9 @@ class DistributionTests(unittest.TestCase):
         self.assertEqual(path, wheel.resolve())
         self.assertEqual(digest, hashlib.sha256(wheel.read_bytes()).hexdigest())
         self.assertIn("skillguard/new_helper.py", self.files)
+        self.assertIn("scripts/tool_environment.py", self.sources)
+        self.assertIn("tests/test_tool_environment.py", self.sources)
+        self.assertFalse(any(name.startswith(("scripts/", "tests/")) for name in self.files))
 
     def test_unreviewed_executable_files_are_rejected(self):
         for name in ["extra_payload.pth", "skillguard/hidden.py", "other_package/__init__.py"]:
@@ -450,15 +453,45 @@ class DistributionTests(unittest.TestCase):
         self.assertIn("colorama==0.4.6 --hash=sha256:", output.read_text())
         self.assertNotIn("os_name", output.read_text())
 
-    def test_smoke_subprocess_cannot_use_pythonpath_or_pip_index_environment(self):
-        completed = SimpleNamespace(returncode=0, stdout="ok", stderr="")
-        with patch.dict("os.environ", {"PYTHONPATH": "/unreviewed", "PIP_EXTRA_INDEX_URL": "https://example.invalid"}):
-            with patch.object(verifier.subprocess, "run", return_value=completed) as run:
-                self.assertEqual(verifier.run(["trusted-program"], self.root), "ok")
-        environment = run.call_args.kwargs["env"]
-        self.assertNotIn("PYTHONPATH", environment)
-        self.assertNotIn("PIP_EXTRA_INDEX_URL", environment)
-        self.assertEqual(environment["PYTHONIOENCODING"], "utf-8")
+    def test_smoke_subprocess_isolates_credentials_and_home(self):
+        caller_home = Path(self.temporary.name) / "caller-home"
+        caller_home.mkdir()
+        (caller_home / ".netrc").write_text("inert credential-file fixture\n")
+        sentinel = "synthetic-" + "private-value"
+        inherited = {
+            "PYTHONPATH": "/unreviewed", "PIP_EXTRA_INDEX_URL": "https://example.invalid",
+            "GITHUB_TOKEN": sentinel, "CUSTOM_PRIVATE_VALUE": sentinel,
+            "SSH_AUTH_SOCK": sentinel, "HTTPS_PROXY": sentinel,
+            "HOME": str(caller_home), "USERPROFILE": str(caller_home),
+        }
+        homes = []
+
+        def child(command, *, cwd, env, **limits):
+            for key in inherited.keys() - {"HOME", "USERPROFILE"}:
+                self.assertNotIn(key, env)
+            self.assertNotIn(sentinel, repr(env))
+            home = Path(env["HOME"])
+            homes.append(home)
+            self.assertTrue(home.is_dir())
+            self.assertNotEqual(home, caller_home)
+            self.assertFalse((home / ".netrc").exists())
+            self.assertEqual(env["PYTHONIOENCODING"], "utf-8")
+            return 0, b"ok", b""
+
+        # A regression must not put real caller credentials into an assertion's
+        # failure representation: every supplied value here is synthetic.
+        with patch.dict("os.environ", inherited, clear=True), patch.object(verifier, "run_bounded", child):
+            self.assertEqual(verifier.run([verifier.sys.executable], self.root), "ok")
+        self.assertEqual(len(homes), 1)
+        self.assertFalse(homes[0].exists())
+        self.assertTrue((caller_home / ".netrc").exists())
+
+    def test_smoke_subprocess_failures_do_not_echo_command_or_output(self):
+        sentinel = "gh" + "p_" + "X" * 36
+        with patch.object(verifier, "run_bounded", return_value=(2, sentinel.encode(), sentinel.encode())):
+            with self.assertRaises(RuntimeError) as failure:
+                verifier.run([verifier.sys.executable, sentinel], self.root)
+        self.assertNotIn(sentinel, str(failure.exception))
 
     def test_offline_build_checks_every_wheelhouse_artifact(self):
         wheelhouse = Path(self.temporary.name) / "dependency wheels"
@@ -473,8 +506,8 @@ class DistributionTests(unittest.TestCase):
             (self.root / f"requirements-{kind}.txt").write_text(
                 f"{name}=={version} --hash=sha256:{digest}\n")
         with patch.object(verifier, "ROOT", self.root):
-            with patch.dict("os.environ", {"PYTHONPATH": "/unreviewed", "PIP_INDEX_URL": "https://example.invalid"}):
-                with patch.object(verifier.subprocess, "run") as build:
+            with patch.dict("os.environ", {"PYTHONPATH": "/unreviewed", "PIP_INDEX_URL": "https://example.invalid"}, clear=True):
+                with patch.object(verifier, "run_bounded", return_value=(0, b"", b"")) as build:
                     verifier.build_offline(wheelhouse, Path(self.temporary.name) / "dist")
             environment = build.call_args.kwargs["env"]
             self.assertEqual(environment["PIP_NO_INDEX"], "1")
@@ -482,7 +515,7 @@ class DistributionTests(unittest.TestCase):
             self.assertNotIn("PIP_INDEX_URL", environment)
             self.assertNotIn("PYTHONPATH", environment)
             (wheelhouse / "pyyaml-6.0.4-py3-none-any.whl").write_bytes(b"changed content")
-            with patch.object(verifier.subprocess, "run") as build:
+            with patch.object(verifier, "run_bounded", return_value=(0, b"", b"")) as build:
                 with self.assertRaisesRegex(RuntimeError, "Unreviewed"):
                     verifier.build_offline(wheelhouse, Path(self.temporary.name) / "dist")
             build.assert_not_called()

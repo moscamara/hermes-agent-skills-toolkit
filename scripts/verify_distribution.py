@@ -21,13 +21,10 @@ from pathlib import Path
 import re
 import stat
 import struct
-import subprocess
 import sys
 import tarfile
-import tempfile
 import tomllib
 import unicodedata
-import venv
 import zipfile
 
 from packaging.requirements import Requirement
@@ -39,6 +36,7 @@ from packaging.version import Version
 PROJECT = "hermes-skillguard-toolkit"
 ROOT = Path(__file__).resolve().parents[1]
 _READER_SOURCE = ROOT / "skillguard/filesystem.py"
+_SCRIPT_DIRECTORY = Path(__file__).resolve().parent
 _source_reader = None
 GOOD = "---\nname: demo\ndescription: Review a staged skill.\n---\n# Review\n"
 MAX_ARCHIVE_BYTES = 8_000_000
@@ -56,6 +54,22 @@ WINDOWS_DEVICE = re.compile(r"(?i)^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²
 def require(condition, message):
     if not condition:
         raise RuntimeError(message)
+
+
+def reviewed_script(name):
+    spec = importlib.util.spec_from_file_location(
+        "_skillguard_distribution_" + name, _SCRIPT_DIRECTORY / (name + ".py"))
+    require(spec is not None and spec.loader is not None, "Reviewed helper is unavailable.")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+run_bounded = reviewed_script("process_limits").run_bounded
+tool_environment = reviewed_script("tool_environment")
+isolated_tool_environment = tool_environment.isolated_tool_environment
+private_tool_directory = tool_environment.private_tool_directory
 
 
 def bounded_file(path, limit):
@@ -520,14 +534,6 @@ def check_artifacts(dist_dir):
     return wheels[0].resolve(), hashlib.sha256(wheel_data).hexdigest()
 
 
-def subprocess_environment():
-    environment = {key: value for key, value in os.environ.items()
-                   if not key.startswith(("PIP_", "PYTHON"))}
-    environment.update(PYTHONUTF8="1", PYTHONIOENCODING="utf-8", PIP_CONFIG_FILE=os.devnull,
-                       PIP_NO_INPUT="1", PIP_DISABLE_PIP_VERSION_CHECK="1")
-    return environment
-
-
 def verify_wheelhouse(wheelhouse):
     require(wheelhouse.is_dir() and not wheelhouse.is_symlink(), "Expected a real dependency wheelhouse.")
     records = locked_requirements([ROOT / "requirements-build.txt", ROOT / "requirements-runtime.txt"])
@@ -554,23 +560,31 @@ def verify_wheelhouse(wheelhouse):
 
 def build_offline(wheelhouse, dist_dir):
     verify_wheelhouse(wheelhouse)
-    environment = subprocess_environment()
-    environment.update(PIP_NO_INDEX="1", PIP_FIND_LINKS=wheelhouse.as_uri(), PIP_ONLY_BINARY=":all:")
-    subprocess.run(
-        [sys.executable, "-I", "-X", "utf8", "-m", "build", "--outdir", str(dist_dir)],
-        cwd=ROOT, env=environment, check=True, timeout=300,
-    )
+    try:
+        with isolated_tool_environment() as environment:
+            environment.update(PIP_NO_INDEX="1", PIP_FIND_LINKS=wheelhouse.as_uri(),
+                               PIP_ONLY_BINARY=":all:")
+            returncode, _, _ = run_bounded(
+                [sys.executable, "-I", "-X", "utf8", "-m", "build", "--outdir", str(dist_dir)],
+                cwd=ROOT, env=environment, timeout=300, max_output_bytes=4_000_000,
+            )
+    except (OSError, ValueError):
+        raise RuntimeError("Build tool could not complete; details withheld.") from None
+    require(returncode == 0, "Build tool failed; command and output details withheld.")
 
 
 def run(command, cwd, expected=0):
-    result = subprocess.run(
-        [str(arg) for arg in command], cwd=cwd, capture_output=True,
-        text=True, encoding="utf-8", timeout=180, env=subprocess_environment(),
-    )
-    require(result.returncode == expected,
-            f"Command returned {result.returncode}, expected {expected}: "
-            f"{command}\n{result.stdout}\n{result.stderr}")
-    return result.stdout
+    try:
+        with isolated_tool_environment() as environment:
+            returncode, output, _ = run_bounded(
+                [str(arg) for arg in command], cwd=cwd, env=environment,
+                timeout=180, max_output_bytes=4_000_000,
+            )
+        require(returncode == expected,
+                "Validation tool failed; command and output details withheld.")
+        return output.decode("utf-8")
+    except (OSError, ValueError):
+        raise RuntimeError("Validation tool could not complete; details withheld.") from None
 
 
 def validate_runtime_report(installation, project, records):
@@ -624,11 +638,13 @@ def smoke_test(wheel, wheel_digest, requirements_output, wheelhouse):
     project = project_config(ROOT)
     records = locked_requirements([ROOT / "requirements-runtime.txt"])
     require(wheelhouse.is_dir() and not wheelhouse.is_symlink(), "Expected a prepared wheelhouse.")
-    with tempfile.TemporaryDirectory(prefix="skillguard-wheel-test-") as temp:
+    with private_tool_directory("skillguard-wheel-test-") as temp:
         work = Path(temp).resolve()
         require(not work.is_relative_to(ROOT), "Wheel test must run outside the checkout.")
         environment = work / "venv"
-        venv.EnvBuilder(with_pip=True).create(environment)
+        # Bootstrap ensurepip in the same clean child environment as all other
+        # tools; an in-process EnvBuilder would otherwise inherit caller keys.
+        run([sys.executable, "-I", "-m", "venv", environment], work)
         scripts = environment / ("Scripts" if os.name == "nt" else "bin")
         python = scripts / ("python.exe" if os.name == "nt" else "python")
         cli = scripts / ("skillguard.exe" if os.name == "nt" else "skillguard")
@@ -694,8 +710,13 @@ def smoke_test(wheel, wheel_digest, requirements_output, wheelhouse):
         print("Resolved runtime dependencies: " + ", ".join(value.split(" --hash=")[0] for value in dependencies))
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+class RedactedParser(argparse.ArgumentParser):
+    def error(self, message):
+        raise ValueError("Invalid distribution-verification arguments.")
+
+
+def _main(argv=None):
+    parser = RedactedParser(prog="verify-distribution", description=__doc__)
     parser.add_argument("--dist-dir", type=Path, default=ROOT / "dist")
     parser.add_argument("--wheelhouse", type=Path, default=ROOT / "dist/dependency-wheels")
     parser.add_argument("--build", action="store_true", help="Build with isolated backends from a verified offline wheelhouse.")
@@ -703,7 +724,7 @@ def main():
     parser.add_argument("--wheel-requirements-output", type=Path, default=ROOT / "dist/verified-wheel.txt")
     parser.add_argument("--audit-locks", type=Path, nargs="+", help="Collect every locked platform variant for auditing.")
     parser.add_argument("--audit-output", type=Path, default=ROOT / "dist/tooling-requirements.txt")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.audit_locks:
         write_audit_requirements(args.audit_locks, args.audit_output)
         return
@@ -717,5 +738,17 @@ def main():
         f"{PROJECT} @ {wheel.as_uri()} --hash=sha256:{digest}\n", encoding="utf-8")
 
 
+def main(argv=None):
+    try:
+        _main(argv)
+        return 0
+    except Exception:
+        # This CLI is a redaction boundary. Internal validators still raise
+        # their normal exceptions for tests and local diagnosis.
+        print("Distribution verification failed; input, command and output details withheld.",
+              file=sys.stderr)
+        return 2
+
+
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
