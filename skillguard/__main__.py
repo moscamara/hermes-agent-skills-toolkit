@@ -5,11 +5,18 @@ import json
 import os
 import re
 import sys
+import stat
 from pathlib import Path
 
 import yaml
 
 MAX_BYTES = 1_000_000
+MAX_TOTAL_BYTES = 32_000_000
+MAX_ENTRIES = 2000
+MAX_BASELINE_BYTES = 4_000_000
+MAX_PATH_LENGTH = 512
+MAX_YAML_NODES = 1024
+MAX_YAML_DEPTH = 32
 SKIP_DIRS = {'.git', '.venv', '__pycache__', 'node_modules', '.pytest_cache'}
 TEXT_SUFFIXES = {'.md', '.txt', '.py', '.js', '.ts', '.json', '.yaml', '.yml', '.toml', '.sh', '.ps1', '.env', '.ini', '.cfg'}
 PATTERNS = {
@@ -23,10 +30,22 @@ NAME = re.compile(r'^[a-z0-9]+(?:-[a-z0-9]+)*$')
 
 class UniqueLoader(yaml.SafeLoader):
     """Reject duplicate mapping keys and YAML aliases in untrusted metadata."""
+    def __init__(self, stream):
+        super().__init__(stream)
+        self.node_count = 0
+        self.depth = 0
+
     def compose_node(self, parent, index):
-        if self.check_event(yaml.AliasEvent):
-            raise yaml.YAMLError('aliases are not supported')
-        return super().compose_node(parent, index)
+        self.node_count += 1
+        self.depth += 1
+        try:
+            if self.node_count > MAX_YAML_NODES or self.depth > MAX_YAML_DEPTH:
+                raise yaml.YAMLError('metadata complexity limit exceeded')
+            if self.check_event(yaml.AliasEvent):
+                raise yaml.YAMLError('aliases are not supported')
+            return super().compose_node(parent, index)
+        finally:
+            self.depth -= 1
 
     def construct_mapping(self, node, deep=False):
         keys = set()
@@ -51,7 +70,7 @@ def validate_skill(text, path):
         if len(match[1]) > 16_384:
             raise ValueError('metadata too large')
         meta = yaml.load(match[1], Loader=UniqueLoader)
-    except (yaml.YAMLError, ValueError, RecursionError):
+    except (yaml.YAMLError, ValueError, OverflowError, RecursionError):
         return [issue(path, 'frontmatter-yaml', 'Invalid or unsupported YAML metadata.')]
     if not isinstance(meta, dict):
         return [issue(path, 'frontmatter-mapping', 'Metadata must be a mapping.')]
@@ -71,61 +90,162 @@ def validate_skill(text, path):
     return findings
 
 
+def is_link(info):
+    return stat.S_ISLNK(info.st_mode) or bool(
+        getattr(info, 'st_file_attributes', 0) & getattr(stat, 'FILE_ATTRIBUTE_REPARSE_POINT', 0))
+
+
+def safe_relative(path):
+    return (isinstance(path, str) and 0 < len(path) <= MAX_PATH_LENGTH
+            and not any(ord(c) < 32 or ord(c) == 127 for c in path)
+            and '\\' not in path and ':' not in path
+            and all(part not in ('', '.', '..') for part in path.split('/'))
+            and not any(pattern.search(path) for pattern in PATTERNS.values()))
+
+
+def read_regular(path, maximum):
+    """Bounded regular-file read; do not open known links or special files."""
+    before = path.lstat()
+    if is_link(before) or not stat.S_ISREG(before.st_mode) or before.st_nlink > 1:
+        raise ValueError('unsafe file')
+    flags = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0) | getattr(os, 'O_BINARY', 0)
+    fd = os.open(path, flags)
+    try:
+        after = os.fstat(fd)
+        if (not stat.S_ISREG(after.st_mode) or after.st_nlink > 1
+                or (before.st_dev, before.st_ino) != (after.st_dev, after.st_ino)):
+            raise ValueError('file changed during inspection')
+        with os.fdopen(fd, 'rb', closefd=False) as stream:
+            data = stream.read(maximum + 1)
+        final = os.fstat(fd)
+        if (after.st_size, after.st_mtime_ns) != (final.st_size, final.st_mtime_ns):
+            raise ValueError('file changed during inspection')
+        return data
+    finally:
+        os.close(fd)
+
+
 def scan(root):
     root = Path(root)
-    if root.is_symlink() or not root.is_dir():
+    root_info = root.lstat()
+    if is_link(root_info) or not stat.S_ISDIR(root_info.st_mode):
         raise ValueError('root must be a real directory')
     root = root.resolve()
     findings, manifest, skills = [], {}, 0
-    def walk_error(err):
-        findings.append(issue('.', 'walk-error', 'Could not read a directory.'))
-    for directory, dirs, files in os.walk(root, followlinks=False, onerror=walk_error):
-        base = Path(directory)
-        for d in sorted(dirs):
-            p = base / d
-            if p.is_symlink():
-                findings.append(issue(p.relative_to(root).as_posix(), 'symlink', 'Symbolic links are not inspected.'))
-                dirs.remove(d)
-            elif d in SKIP_DIRS:
-                dirs.remove(d)
-        dirs.sort()
-        for filename in sorted(files):
-            p = base / filename
-            rel = p.relative_to(root).as_posix()
-            if p.is_symlink() or not p.is_file():
-                findings.append(issue(rel, 'non-regular-file', 'Symbolic links and non-regular files are not inspected.'))
+    pending = [root]
+    entries = total_bytes = 0
+    stop = False
+    while pending and not stop:
+        directory = pending.pop()
+        try:
+            info = directory.lstat()
+            if is_link(info) or not stat.S_ISDIR(info.st_mode):
+                findings.append(issue('.', 'directory-changed', 'Directory changed during inspection.'))
                 continue
-            if filename == 'SKILL.md':
-                skills += 1
-            if filename == '.env' or filename.startswith('.env.') and filename != '.env.example':
-                findings.append(issue(rel, 'environment-file', 'Environment file may contain credentials.'))
-            try:
-                with p.open('rb') as stream:
-                    data = stream.read(MAX_BYTES + 1)
-            except OSError:
-                findings.append(issue(rel, 'read-error', 'Could not read file.'))
-                continue
-            if len(data) > MAX_BYTES:
-                findings.append(issue(rel, 'size-limit', 'File exceeds inspection limit; review separately.'))
-                continue
-            manifest[rel] = hashlib.sha256(data).hexdigest()
-            if p.suffix.lower() not in TEXT_SUFFIXES and filename not in {'SKILL.md', 'Dockerfile', 'Makefile'}:
-                findings.append(issue(rel, 'unscanned-content', 'File hashed but not text-scanned.', 'warning'))
-                continue
-            try:
-                body = data.decode('utf-8')
-            except UnicodeDecodeError:
-                findings.append(issue(rel, 'decode-error', 'File is not valid UTF-8.'))
-                continue
-            if filename == 'SKILL.md':
-                findings.extend(validate_skill(body, rel))
-            for code, pattern in PATTERNS.items():
-                for lineno, line in enumerate(body.splitlines(), 1):
-                    if pattern.search(line):
-                        findings.append(issue(rel, code, f'Potential secret at line {lineno}; value redacted.'))
+            with os.scandir(directory) as iterator:
+                for entry in iterator:
+                    entries += 1
+                    if entries > MAX_ENTRIES:
+                        findings.append(issue('.', 'entry-limit', 'Directory entry budget exceeded; inspection incomplete.'))
+                        stop = True
+                        break
+                    p = Path(entry.path)
+                    rel = p.relative_to(root).as_posix()
+                    if not safe_relative(rel):
+                        findings.append(issue('[redacted path]', 'unsafe-path', 'Path is unsafe or contains a potential secret.'))
+                        continue
+                    try:
+                        info = entry.stat(follow_symlinks=False)
+                    except OSError:
+                        findings.append(issue(rel, 'read-error', 'Could not inspect entry.'))
+                        continue
+                    if is_link(info):
+                        findings.append(issue(rel, 'non-regular-file', 'Symbolic links and reparse points are not inspected.'))
+                        continue
+                    if stat.S_ISDIR(info.st_mode):
+                        if entry.name in SKIP_DIRS:
+                            findings.append(issue(rel, 'excluded-directory', 'Directory excluded; inspect separately.', 'warning'))
+                        else:
+                            pending.append(p)
+                        continue
+                    if not stat.S_ISREG(info.st_mode) or info.st_nlink > 1:
+                        findings.append(issue(rel, 'non-regular-file', 'Special files and multiply linked files are not inspected.'))
+                        continue
+                    if entry.name == 'SKILL.md':
+                        skills += 1
+                    if entry.name.lower() == '.env' or (entry.name.lower().startswith('.env.') and entry.name.lower() != '.env.example'):
+                        findings.append(issue(rel, 'environment-file', 'Environment file may contain credentials.'))
+                    remaining = MAX_TOTAL_BYTES - total_bytes
+                    if remaining <= 0:
+                        findings.append(issue('.', 'byte-budget', 'Total read budget exceeded; inspection incomplete.'))
+                        stop = True
+                        break
+                    try:
+                        data = read_regular(p, min(MAX_BYTES, remaining))
+                    except (OSError, ValueError):
+                        findings.append(issue(rel, 'read-error', 'Could not safely read file.'))
+                        continue
+                    total_bytes += len(data)
+                    if total_bytes > MAX_TOTAL_BYTES:
+                        findings.append(issue('.', 'byte-budget', 'Total read budget exceeded; inspection incomplete.'))
+                        stop = True
+                        break
+                    if len(data) > MAX_BYTES:
+                        findings.append(issue(rel, 'size-limit', 'File exceeds inspection limit; review separately.'))
+                        continue
+                    manifest[rel] = hashlib.sha256(data).hexdigest()
+                    try:
+                        body = data.decode('utf-8')
+                        if '\x00' in body:
+                            raise UnicodeError('binary content')
+                    except UnicodeError:
+                        expected_text = p.suffix.lower() in TEXT_SUFFIXES or entry.name in {'SKILL.md', 'Dockerfile', 'Makefile'}
+                        findings.append(issue(rel, 'decode-error' if expected_text else 'unscanned-content',
+                                              'File hashed but not text-scanned.', 'error' if expected_text else 'warning'))
+                        continue
+                    if entry.name == 'SKILL.md':
+                        findings.extend(validate_skill(body, rel))
+                    # Check all UTF-8 files, regardless of their extension. One finding per rule per file.
+                    outstanding = set(PATTERNS)
+                    for lineno, line in enumerate(body.splitlines(), 1):
+                        for code in sorted(outstanding):
+                            if PATTERNS[code].search(line):
+                                findings.append(issue(rel, code, f'Potential secret at line {lineno}; value redacted.'))
+                                outstanding.remove(code)
+                        if not outstanding:
+                            break
+        except OSError:
+            findings.append(issue('.', 'walk-error', 'Could not read a directory.'))
     if skills == 0:
         findings.append(issue('.', 'no-skills', 'No SKILL.md files found.'))
+    findings.sort(key=lambda x: (x['path'], x['code'], x['message']))
     return {'skills': skills, 'files': len(manifest), 'findings': findings, 'manifest': dict(sorted(manifest.items()))}
+
+
+def unique_json_pairs(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError('duplicate manifest key')
+        result[key] = value
+    return result
+
+
+def load_baseline(path, root):
+    if path.resolve().is_relative_to(root.resolve()):
+        raise ValueError('baseline must be outside inspected directory')
+    data = read_regular(path, MAX_BASELINE_BYTES)
+    if len(data) > MAX_BASELINE_BYTES:
+        raise ValueError('baseline exceeds size limit')
+    baseline = json.loads(data.decode('utf-8'), object_pairs_hook=unique_json_pairs)
+    if (not isinstance(baseline, dict) or set(baseline) != {'format', 'files'}
+            or type(baseline['format']) is not int or baseline['format'] != 1
+            or not isinstance(baseline['files'], dict) or len(baseline['files']) > MAX_ENTRIES):
+        raise ValueError('invalid baseline manifest')
+    if not all(safe_relative(k) and isinstance(v, str) and re.fullmatch(r'[0-9a-f]{64}', v)
+               for k, v in baseline['files'].items()):
+        raise ValueError('invalid baseline entries')
+    return baseline['files']
 
 
 def compare(old, new):
@@ -139,31 +259,27 @@ def main(argv=None):
     for command in ('check', 'manifest', 'verify'):
         p = sub.add_parser(command)
         p.add_argument('root', type=Path)
+        p.add_argument('--strict', action='store_true', help='Fail on warnings as well as errors.')
         if command == 'verify':
             p.add_argument('baseline', type=Path)
     args = parser.parse_args(argv)
     try:
         result = scan(args.root)
-        errors = any(x['severity'] == 'error' for x in result['findings'])
+        errors = any(x['severity'] == 'error' or args.strict for x in result['findings'])
         if args.command == 'manifest':
             if errors:
                 print(json.dumps(result['findings'], indent=2), file=sys.stderr)
                 return 1
             output = {'format': 1, 'files': result['manifest']}
         elif args.command == 'verify':
-            with args.baseline.open(encoding='utf-8') as stream:
-                baseline = json.load(stream)
-            if not isinstance(baseline, dict) or baseline.get('format') != 1 or not isinstance(baseline.get('files'), dict):
-                raise ValueError('invalid baseline manifest')
-            if not all(isinstance(k, str) and isinstance(v, str) and re.fullmatch(r'[0-9a-f]{64}', v) for k, v in baseline['files'].items()):
-                raise ValueError('invalid baseline entries')
-            output = {'changes': compare(baseline['files'], result['manifest']), 'findings': result['findings']}
+            baseline = load_baseline(args.baseline, args.root)
+            output = {'changes': compare(baseline, result['manifest']), 'findings': result['findings']}
             errors = errors or any(output['changes'].values())
         else:
             output = {k: v for k, v in result.items() if k != 'manifest'}
         print(json.dumps(output, indent=2, ensure_ascii=True))
         return int(errors)
-    except (OSError, ValueError, RecursionError) as err:
+    except (OSError, ValueError, OverflowError, RecursionError, RuntimeError) as err:
         print(f'Inspection failed: {type(err).__name__}', file=sys.stderr)
         return 2
 
