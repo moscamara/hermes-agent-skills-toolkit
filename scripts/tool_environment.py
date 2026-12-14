@@ -162,8 +162,9 @@ def _windows_directory():
 
 
 def _windows_known_folder(identifier):
-    # The bounded compatibility API delegates to Windows known-folder lookup;
-    # it does not expand caller-provided APPDATA or ProgramFiles variables.
+    # Use shell lookup only for system Program Files locations. User-folder
+    # lookup proved unreliable under a replaced process environment; temporary
+    # storage instead queries the current process token's native profile root.
     import ctypes
     from ctypes import wintypes
 
@@ -178,6 +179,40 @@ def _windows_known_folder(identifier):
     return _windows_path(buffer.value)
 
 
+def _windows_profile_directory():
+    """Query the current user's profile through an explicit TOKEN_QUERY handle."""
+    import ctypes
+    from ctypes import wintypes
+
+    kernel = ctypes.WinDLL('kernel32.dll', use_last_error=True, winmode=0x00000800)
+    security = ctypes.WinDLL('advapi32.dll', use_last_error=True, winmode=0x00000800)
+    userenv = ctypes.WinDLL('userenv.dll', use_last_error=True, winmode=0x00000800)
+    kernel.GetCurrentProcess.argtypes = ()
+    kernel.GetCurrentProcess.restype = wintypes.HANDLE
+    kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+    kernel.CloseHandle.restype = wintypes.BOOL
+    security.OpenProcessToken.argtypes = (wintypes.HANDLE, wintypes.DWORD,
+                                         ctypes.POINTER(wintypes.HANDLE))
+    security.OpenProcessToken.restype = wintypes.BOOL
+    userenv.GetUserProfileDirectoryW.argtypes = (wintypes.HANDLE, wintypes.LPWSTR,
+                                                ctypes.POINTER(wintypes.DWORD))
+    userenv.GetUserProfileDirectoryW.restype = wintypes.BOOL
+    token = wintypes.HANDLE()
+    if not security.OpenProcessToken(kernel.GetCurrentProcess(), 0x0008,
+                                     ctypes.byref(token)) or not token.value:
+        raise ToolEnvironmentError('A native profile token is unavailable.')
+    try:
+        buffer = ctypes.create_unicode_buffer(32768)
+        length = wintypes.DWORD(len(buffer))
+        if (not userenv.GetUserProfileDirectoryW(token, buffer, ctypes.byref(length))
+                or not 0 < length.value <= len(buffer)):
+            raise ToolEnvironmentError('A native profile directory is unavailable.')
+        return _windows_path(buffer.value)
+    finally:
+        if not kernel.CloseHandle(token):
+            raise ToolEnvironmentError('Could not close a native profile token.')
+
+
 def _windows_bootstrap():
     root = _windows_directory()
     system = root / 'System32'
@@ -190,9 +225,11 @@ def _windows_bootstrap():
 def _temp_base():
     # Explicit dir= avoids both caller TMPDIR/TEMP/TMP and tempfile's cached
     # choice, which could otherwise redirect the new home into the checkout.
-    path = (Path(str(_windows_known_folder(0x001c))) if os.name == 'nt'
+    path = (Path(str(_windows_profile_directory())) if os.name == 'nt'
             else Path('/tmp'))
     path = path.resolve(strict=True)
+    if os.name == 'nt':
+        _windows_path(str(path))
     if not path.is_dir():
         raise ToolEnvironmentError('A trusted temporary directory is unavailable.')
     return path

@@ -161,6 +161,60 @@ print(json.dumps({{'child': child, 'child_ok': child_ok,
             with self.subTest(value=value), self.assertRaises(environments.ToolEnvironmentError):
                 environments._windows_path(value)
 
+    def test_native_profile_query_is_bounded_and_closes_every_opened_token(self):
+        import ctypes
+        from ctypes import wintypes
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+
+        for failure in (None, 'open', 'query', 'size', 'path', 'close'):
+            with self.subTest(failure=failure):
+                opened, queried, closed = [], [], []
+                def open_token(process, access, output):
+                    self.assertEqual(access, 0x0008)
+                    if failure == 'open':
+                        return 0
+                    ctypes.cast(output, ctypes.POINTER(wintypes.HANDLE)).contents.value = 777
+                    opened.append(True)
+                    return 1
+                def profile(token, buffer, length):
+                    self.assertEqual(token.value, 777)
+                    size = ctypes.cast(length, ctypes.POINTER(wintypes.DWORD)).contents
+                    self.assertEqual(size.value, 32768)
+                    self.assertEqual(len(buffer), 32768)
+                    queried.append(True)
+                    if failure == 'query':
+                        return 0
+                    buffer.value = (r'\\server\synthetic-profile' if failure == 'path'
+                                    else r'C:\SyntheticProfile')
+                    size.value = 32769 if failure == 'size' else len(buffer.value) + 1
+                    return 1
+                def close(token):
+                    self.assertEqual(token.value, 777)
+                    closed.append(True)
+                    return int(failure != 'close')
+                libraries = {
+                    'kernel32.dll': SimpleNamespace(GetCurrentProcess=Mock(return_value=111),
+                                                   CloseHandle=Mock(side_effect=close)),
+                    'advapi32.dll': SimpleNamespace(OpenProcessToken=Mock(side_effect=open_token)),
+                    'userenv.dll': SimpleNamespace(GetUserProfileDirectoryW=Mock(side_effect=profile)),
+                }
+                def library(name, **options):
+                    self.assertEqual(options, {'use_last_error': True, 'winmode': 0x00000800})
+                    return libraries[name]
+                with patch.object(ctypes, 'WinDLL', library, create=True), \
+                        patch.dict(os.environ, {'USERPROFILE': 'synthetic-caller-override',
+                                                'LOCALAPPDATA': 'synthetic-caller-override'}, clear=True):
+                    if failure is None:
+                        self.assertEqual(environments._windows_profile_directory(),
+                                         PureWindowsPath(r'C:\SyntheticProfile'))
+                    else:
+                        with self.assertRaises(environments.ToolEnvironmentError) as error:
+                            environments._windows_profile_directory()
+                        self.assertNotIn('synthetic-caller-override', str(error.exception))
+                self.assertEqual(len(queried), 0 if failure == 'open' else 1)
+                self.assertEqual(len(closed), len(opened))
+
     def test_validation_error_does_not_echo_child_command_or_streams(self):
         marker = 'synthetic-command-and-output-marker'
         code = f'import sys; print({marker!r}); print({marker!r}, file=sys.stderr); sys.exit(7)'
