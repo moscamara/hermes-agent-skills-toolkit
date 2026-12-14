@@ -36,37 +36,51 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - name: Create empty dependency wheelhouse
-        run: python -I -c "from pathlib import Path; Path('dist/dependency-wheels').mkdir(parents=True, exist_ok=False)"
+        run: >-
+          python -I -c "from pathlib import Path; Path('dist/dependency-wheels').mkdir(parents=True, exist_ok=False)"
       - name: Download hash-locked build and runtime wheels
-        run: python -I -m pip download --only-binary=:all: --require-hashes --dest dist/dependency-wheels -r requirements-build.txt -r requirements-runtime.txt
+        run: >-
+          python -I -m pip download --only-binary=:all: --require-hashes --dest dist/dependency-wheels -r requirements-build.txt -r requirements-runtime.txt
       - name: Install hash-verified build and runtime tools
-        run: python -I -m pip install --no-index --find-links dist/dependency-wheels --only-binary=:all: --require-hashes -r requirements-build.txt -r requirements-runtime.txt
+        run: >-
+          python -I -m pip install --no-index --find-links dist/dependency-wheels --only-binary=:all: --require-hashes -r requirements-build.txt -r requirements-runtime.txt
       - name: Build in offline isolated environments
-        run: python -I scripts/verify_distribution.py --build --wheelhouse dist/dependency-wheels
+        run: >-
+          python -I scripts/verify_distribution.py --build --wheelhouse dist/dependency-wheels
       - name: Test installed distribution outside checkout
-        run: python -I scripts/verify_distribution.py --wheelhouse dist/dependency-wheels --requirements-output dist/runtime-requirements.txt
+        run: >-
+          python -I scripts/verify_distribution.py --wheelhouse dist/dependency-wheels --requirements-output dist/runtime-requirements.txt
       - name: Unit and adversarial regression tests
-        run: python -m unittest discover -s tests -v
+        run: >-
+          python -m unittest discover -s tests -v
       - name: Review bundled skills without executing them
-        run: python -m skillguard check skills --strict
+        run: >-
+          python -m skillguard check skills --strict
       - name: Create empty audit wheelhouse
         if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
-        run: python -I -c "from pathlib import Path; Path('dist/audit-wheels').mkdir(exist_ok=False)"
+        run: >-
+          python -I -c "from pathlib import Path; Path('dist/audit-wheels').mkdir(exist_ok=False)"
       - name: Download hash-locked audit wheels
         if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
-        run: python -I -m pip download --only-binary=:all: --require-hashes --dest dist/audit-wheels -r requirements-audit.txt
+        run: >-
+          python -I -m pip download --only-binary=:all: --require-hashes --dest dist/audit-wheels -r requirements-audit.txt
       - name: Install hash-verified audit tools
         if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
-        run: python -I -m pip install --no-index --find-links dist/audit-wheels --only-binary=:all: --require-hashes -r requirements-audit.txt
+        run: >-
+          python -I -m pip install --no-index --find-links dist/audit-wheels --only-binary=:all: --require-hashes -r requirements-audit.txt
       - name: Audit resolved runtime dependencies
         if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
-        run: python -I -m pip_audit --strict --disable-pip --require-hashes --progress-spinner off -r dist/runtime-requirements.txt
+        run: >-
+          python -I -m pip_audit --strict --disable-pip --require-hashes --progress-spinner off -r dist/runtime-requirements.txt
       - name: Collect all locked build and audit dependencies
         if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
-        run: python -I scripts/verify_distribution.py --audit-locks requirements-build.txt requirements-audit.txt --audit-output dist/tooling-requirements.txt
+        run: >-
+          python -I scripts/verify_distribution.py --audit-locks requirements-build.txt requirements-audit.txt --audit-output dist/tooling-requirements.txt
       - name: Audit every locked tooling version
         if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
-        run: python -I -m pip_audit --strict --disable-pip --require-hashes --progress-spinner off -r dist/tooling-requirements.txt
+        run: >-
+          python -I -m pip_audit --strict --disable-pip --require-hashes --progress-spinner off -r dist/tooling-requirements.txt
       - name: Scan tracked source without credential verification
         if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
-        run: python -I scripts/security_checks.py
+        run: >-
+          python -I scripts/security_checks.py
