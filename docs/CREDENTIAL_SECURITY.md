@@ -20,12 +20,14 @@ The outer launcher uses only the standard library, with isolated Python startup 
 |---|---|
 | Environment | No caller variables are inherited, including unknown key names, proxy authentication, SSH-agent addresses, cloud credentials or Python/pip overrides. |
 | Home and configuration | Fresh home, XDG directories, Windows app-data paths, cache and netrc file; pip and Git system/global configuration are disabled or redirected. |
-| Temporary storage | Source snapshots, smoke work directories and child state use an explicit OS temporary base instead of caller TMP/TEMP/TMPDIR or tempfile's cached default. |
+| Temporary storage | Source snapshots, smoke work directories and child state ignore caller TMP/TEMP/TMPDIR and tempfile's cached default. POSIX uses the explicit system /tmp parent; Windows uses the current process token's native profile directory as the parent of fresh random private work directories. |
 | Executable selection | A constructed PATH and absolute Python executable; Git is selected from fixed system locations. Windows directories come from native OS folder queries. |
 | Bootstrap | Venv and ensurepip run as clean child processes instead of inheriting the parent environment in an in-process bootstrap. |
 | Process results | Bounded output and deadlines; generic command/argument/I/O failure messages; validated test and audit summaries rather than raw child diagnostics. |
 
 Both maintainer helpers also apply the environment policy to their own child processes. Running a helper directly does not retroactively clean the environment of its already-started Python process. Use the launcher for the earlier startup boundary.
+
+Windows profile discovery uses [GetUserProfileDirectoryW](https://learn.microsoft.com/en-us/windows/win32/api/userenv/nf-userenv-getuserprofiledirectoryw) with an explicit TOKEN_QUERY handle from [OpenProcessToken](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-openprocesstoken), System32-only DLL loading, bounded allocation, local-path validation and handle cleanup. Shell lookup remains limited to system Program Files locations. The native Windows gate checks dependency availability, temporary-base discovery, private-directory creation and nested bounded processes, emitting only fixed Boolean phases. It detected and localized a fail-closed compatibility problem with the earlier user-folder lookup under a clean environment; caller profile or credential variables were not restored to work around that failure.
 
 ## What it does not protect
 

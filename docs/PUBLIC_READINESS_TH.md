@@ -4,7 +4,7 @@
 
 ## สถานะและขอบเขต
 
-รอบนี้ต่อจาก commit `5f4273ad` โดยแก้การส่งต่อ credentials ในเครื่องมือ maintainer และตรวจข้อมูลที่จะมองเห็นเมื่อเผยแพร่บน GitHub เพิ่มเติม เป้าหมายคือ development preview ที่ระบุขอบเขตตามจริง ไม่ใช่การรับรองความปลอดภัย 100% ของบัญชี เครื่อง หรือ API keys ทุกแห่ง
+แก้ประเด็นที่ยืนยันได้ในโค้ดและผ่าน CI จริงครบ 7 ชุดแล้วที่ [commit 25a80f6fa](https://github.com/moscamara/hermes-agent-skills-toolkit/commit/25a80f6fa56983a963b292618a65e6c5afe27661) รอบนี้ต่อจาก `5f4273ad` โดยแก้การส่งต่อ credentials ในเครื่องมือ maintainer และตรวจข้อมูลที่จะมองเห็นเมื่อเผยแพร่บน GitHub เพิ่มเติม ผลนี้รองรับ development preview ตามขอบเขตที่ระบุ ไม่ใช่การรับรองความปลอดภัย 100% ของบัญชี เครื่อง หรือ API keys ทุกแห่ง
 
 ตัว repository ยังเป็น Private การตั้งค่าบัญชีและ branch protection เป็นงานแยกจากโค้ด จึงไม่ใช้ผลทดสอบผ่านแทนหลักฐานว่าเปิดมาตรการเหล่านั้นแล้ว
 
@@ -18,22 +18,33 @@
 | PATH หรือค่าตำแหน่งโฟลเดอร์ถูกเปลี่ยน | ใช้ตำแหน่ง Git ของระบบและ native Windows folder APIs โดยไม่เชื่อค่าที่ส่งมาจาก environment |
 | Venv/ensurepip และ snapshot ยังรับค่าของเครื่องเดิม | ย้าย bootstrap ไปทำในโปรแกรมลูกที่ล้าง environment แล้ว และสร้างพื้นที่ทำงานจากตำแหน่ง OS ที่กำหนดไว้ |
 | Error สะท้อน arguments, path หรือ output ภายใน | ใช้ข้อความผิดพลาดทั่วไป จำกัด output/เวลาของโปรแกรมลูก และรายงานเฉพาะผลที่ผ่านการตรวจรูปแบบ |
+| Windows หา temporary directory ไม่ได้หลังแยก environment | อ่าน native profile ของบัญชีโปรเซสผ่าน Windows API ด้วยสิทธิ์ TOKEN_QUERY จำกัด buffer สั่งคืน handle ใน finally และหยุดเมื่อคืนไม่สำเร็จ สร้างพื้นที่ส่วนตัวใหม่โดยคงการแยก HOME/config ไว้ |
 
 คำสั่ง maintainer รับเฉพาะชื่องานที่กำหนด ไม่มีช่องให้ส่ง shell command, executable, module หรือ arguments เพิ่มตามอำเภอใจ ขั้นตอนติดตั้งและ CI ใช้ตัวเรียกงานชุดเดียวกัน ดูคำสั่งใน README และ CONTRIBUTING
 
 ## ผลทดสอบ
 
-ตัวเรียกงานฉบับใหม่ผ่าน 160 test methods บน Linux: ผ่าน 159 และข้าม 1 กรณี Windows Job Objects ที่ต้องใช้ Windows จริง การตรวจ skill ตัวอย่างรายงาน 3 skills / 3 files / zero findings ผล native CI ของ revision นี้ยังรอการรันจริงครบทั้ง 7 ชุด โดยจะบันทึกตามหลักฐานใน [TEST_REPORT.md](TEST_REPORT.md)
+[CI run 49332748566](https://github.com/moscamara/hermes-agent-skills-toolkit/actions/runs/49332748566) ผ่านครบ 7 ชุด โดยอ่านผลจาก logs ของแต่ละงานจริง:
+
+| สภาพแวดล้อม | จำนวนชุด | ผ่านต่อชุด | ข้ามตามข้อจำกัดแพลตฟอร์ม | จำนวนวิธีทดสอบต่อชุด |
+|---|---:|---:|---:|---:|
+| Linux / Python 3.11–3.15 | 5 | 161 | 1 | 162 |
+| macOS 15 ARM64 / Python 3.15 | 1 | 159 | 3 | 162 |
+| Windows Server 2025 / Python 3.15 | 1 | 154 | 8 | 162 |
+
+มี **162 วิธีทดสอบที่แตกต่างกัน** เมื่อนับการรันซ้ำครบทุกแพลตฟอร์มเป็นผ่าน 1,118 ครั้ง และข้าม 16 ครั้ง ไม่มี test ล้มเหลว รายการที่ข้ามไม่ได้ถูกนับว่าผ่าน และไม่มีการข้าม hard-link protection หรือ environment isolation บน Windows
+
+ทุกชุดผ่านการติดตั้ง dependencies ตาม hash, build แบบ offline, ตรวจ distribution และติดตั้งทดสอบนอก checkout รวมถึงตรวจ skill ตัวอย่าง 3 skills / 3 files / zero findings Windows ผ่านตัวตรวจทั้ง 6 ขั้นหลังแก้ปัญหา temporary directory การ audit บน Linux ตรวจ runtime 1 package และ tooling 35 packages ไม่พบช่องโหว่ที่ฐานข้อมูลรู้จัก และ source ทั้ง 39 ไฟล์ไม่พบ secret ดูรายละเอียดและข้อจำกัดใน [TEST_REPORT.md](TEST_REPORT.md)
 
 Bandit 1.9.4 ตรวจ Python ทั้ง 14 ไฟล์ พบ 14 findings: High 0, Medium 2 และ Low 12 ตรวจรายจุดแล้วไม่เหลือประเด็นที่ยังอธิบายไม่ได้ในขอบเขตนี้ Medium เกี่ยวกับ SafeLoader subclass และการใช้ /tmp เป็น parent ของ temporary directories ที่สร้างชื่อใหม่อย่างปลอดภัย Raw exit code ยังเป็น 1 ไม่มีการปิดกฎเพื่อให้ผลดูสะอาด
 
 ## การตรวจข้อมูลที่จะเผยแพร่
 
-ตรวจ snapshot ที่ commit `5f4273ad` ครอบคลุม 18 Actions runs, 77 jobs และ logs ที่มีให้ดาวน์โหลด 76 ชุด รวมถึง 15 commits, 13 trees, file blobs ที่ตรวจ hash แล้ว 98 ตัว, PRs 2 รายการ และ conversation comments 2 รายการ ไม่พบ artifacts, releases หรือ tag refs ที่ต้องดาวน์โหลดเพิ่มเติม
+ตรวจต่อเนื่องถึง implementation commit `25a80f6fa` ครอบคลุม 23 Actions runs, 100 jobs และ logs ที่มีให้ดาวน์โหลด 99 ชุด รวมถึง 18 commits, 16 trees, file blobs ที่ตรวจ hash แล้ว 122 ตัว, PRs 2 รายการ และ conversation comments 2 รายการ ไม่พบ artifacts, releases หรือ tag refs ที่ต้องดาวน์โหลดเพิ่มเติม
 
-เครื่องมือ 27 detectors ตรวจข้อมูล 299 ชุด รวม 6,129,502 bytes พบ high-entropy hexadecimal 967 occurrences ซึ่งตรวจที่มาเป็นรายจุดแล้วว่าทั้งหมดเป็น Git object identifiers 171 ค่าที่มีหลักฐานยืนยัน **ไม่มี finding ที่ยังอธิบายไม่ได้ และไม่พบ credential จริงในขอบเขตนี้** ไม่ได้ปิด detector หรือใส่ allowlist เพื่อให้ผลดูสะอาด
+เครื่องมือ 27 detectors ตรวจข้อมูลรวม 401 ชุด / 8,144,575 bytes พบ high-entropy hexadecimal 1,120 occurrences ซึ่งตรวจที่มาเป็นรายจุดแล้วว่าทั้งหมดเป็น Git object identifiers 212 ค่าที่มีหลักฐานยืนยัน **ไม่มี finding ที่ยังอธิบายไม่ได้ และไม่พบ credential จริงในขอบเขตนี้** ไม่ได้ปิด detector หรือใส่ allowlist เพื่อให้ผลดูสะอาด ข้อมูลใหม่ถูกตรวจเป็นรอบเพิ่มต่อจาก baseline และไม่ได้อ้างว่าจำนวน findings เป็นจำนวน keys
 
-Log ที่ไม่มีมีเพียง job ที่ถูกยกเลิกก่อนรันและมีศูนย์ขั้นตอน ตรวจสอบรายละเอียดและข้อจำกัดได้ใน [PUBLICATION_EXPOSURE.md](PUBLICATION_EXPOSURE.md) ผลนี้ไม่ครอบคลุมข้อมูลที่ถูกลบ ไม่ถูกแสดง หมดอายุ หรือถูก GitHub ปิดบังไว้
+Log ที่ไม่มีมีเพียง job ที่ถูกยกเลิกก่อนรันและมีศูนย์ขั้นตอน ตรวจสอบรายละเอียดและข้อจำกัดได้ใน [PUBLICATION_EXPOSURE.md](PUBLICATION_EXPOSURE.md) ผลนี้ไม่ครอบคลุมข้อมูลที่ถูกลบ ไม่ถูกแสดง หมดอายุ หรือถูก GitHub ปิดบังไว้ ตัวเลขนี้สิ้นสุดที่ implementation commit; commit เอกสารที่ตามมาต้องผ่านการตรวจเพิ่มเฉพาะข้อมูลและ logs ใหม่
 
 ## สิทธิ์และการตั้งค่าที่ตรวจได้
 

@@ -8,6 +8,7 @@
 - Discover system Git at fixed OS locations. Run venv/ensurepip bootstrap under the same clean environment and keep process output/lifetime bounded.
 - Redact distribution-verifier argument, filesystem and child-process failures without hiding test or audit outcomes.
 - Add synthetic credential/environment regressions and native Windows coverage without reading real keys.
+- Resolve a fail-closed Windows compatibility issue with native process-profile lookup, bounded token handling and a permanent Boolean-only isolation probe.
 - Extend publication review to accessible Actions logs, PR/comment text and reachable history. Record individual Git-object false-positive classification and external account-setting limitations.
 
 ## 0.1.3 (2026-12-14, development preview)

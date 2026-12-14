@@ -4,13 +4,37 @@
 
 Review date: 2026-12-15 (Australia/Adelaide). This revision starts from 5f4273ad3d37a66452525c2b29b8bd187a9e5892. It adds constructed maintainer environments, a fixed-task standard-library launcher, private temporary storage, fixed system Git discovery and redacted failure boundaries. Account controls and publication exposure are reported separately in [CREDENTIAL_SECURITY.md](CREDENTIAL_SECURITY.md) and [PUBLICATION_EXPOSURE.md](PUBLICATION_EXPOSURE.md).
 
-The fixed-task launcher completed 160 distinct methods locally on Linux: 159 passed and one expected Windows-only Job Object skip. The bundled-check task reported 3 skills / 3 files / zero findings. The same seven-job native matrix is required for this revision, including actual Windows known-folder discovery, fixed system Git and poisoned-environment regressions. The current native run is pending; configuration alone is not evidence of success.
+Implementation commit [25a80f6fa56983a963b292618a65e6c5afe27661](https://github.com/moscamara/hermes-agent-skills-toolkit/commit/25a80f6fa56983a963b292618a65e6c5afe27661) passed all seven jobs in [run 49332748566](https://github.com/moscamara/hermes-agent-skills-toolkit/actions/runs/49332748566). All seven actual logs were inspected. The fixed-task launcher ran 162 distinct methods; this count includes the finite Windows phase-protocol regression and native-profile token lifecycle/bounds regression.
 
-The exact 39-file candidate passed the source gate with zero findings. A fresh local environment installed the unchanged locks offline with required hashes, then the actual fixed build, verify and install tasks all exited 0. The clean online setup task failed closed locally because DNS resolution was unavailable; no proxy or credential fallback was used. Online setup and current advisory queries require the native CI evidence below.
+| Runner | Python series | Passed | Expected skips | Total methods |
+|---|---|---:|---:|---:|
+| Ubuntu | 3.11 | 161 | 1 | 162 |
+| Ubuntu | 3.12 | 161 | 1 | 162 |
+| Ubuntu | 3.13 | 161 | 1 | 162 |
+| Ubuntu | 3.14 | 161 | 1 | 162 |
+| Ubuntu | 3.15 | 161 | 1 | 162 |
+| macOS 15, ARM64 | 3.15 | 159 | 3 | 162 |
+| Windows Server 2025, x64 | 3.15 | 154 | 8 | 162 |
 
-Fresh Bandit 1.9.4 analysis of all 14 Python files reported 14 findings: 0 High, 2 Medium and 12 Low, with no parse errors, skipped checks or suppressions. The two Medium findings are B506 on the reviewed SafeLoader subclass and B108 on the explicit /tmp parent used with securely created unique TemporaryDirectory children. Low findings concern intentional subprocess tooling/synthetic tests and deterministic fixture randomness. Each finding was reviewed, with none unresolved in the stated scope. The raw scanner exit remains 1.
+These are **162 distinct test methods**, executed seven times: **1,118 passed executions and 16 expected skips**, with no failed test and no required capability missing. Every job passed clean hash-locked dependency setup, offline build, complete distribution validation, installed-wheel checks outside the checkout and strict inspection of 3 skills / 3 files / zero findings. Ubuntu/Python 3.12 additionally verified all 39 indexed source files with zero detected secrets and audited one runtime package plus all 35 locked tooling versions with zero known vulnerabilities and no omitted packages. Runtime and tooling scopes overlap.
 
-The publication audit independently covers the accessible prior snapshot; its 967 hexadecimal findings were individually classified as Git object identifiers, not suppressed or represented as a zero-finding raw scan. Real credentials were not requested, retrieved or verified.
+Linux skips only the native Windows Job Object assignment-failure test. macOS additionally skips Linux descriptor accounting and a case-variant collision fixture on its case-aliasing filesystem. Windows skips Linux descriptor accounting, three descriptor-relative traversal fixtures, two FIFO fixtures, POSIX change-time semantics and the case-variant collision fixture. Windows Job Object cleanup, hard-link protection and portable file/archive regressions executed; hard-link unavailability is a failure, not an accepted skip.
+
+### Native Windows correction and proof
+
+The initial credential-hardening [run 49329068377](https://github.com/moscamara/hermes-agent-skills-toolkit/actions/runs/49329068377) passed six jobs but failed the Windows build. The Boolean-only probe in [run 49331316386](https://github.com/moscamara/hermes-agent-skills-toolkit/actions/runs/49331316386) then showed that imports, the guarded reader and nested Job Objects worked, while temporary-base discovery inside the clean child failed. These earlier runs are not represented as successful release gates.
+
+The corrected implementation obtains the profile root through an explicit process TOKEN_QUERY handle, bounds its buffer, validates the returned local path, attempts token closure in finally and fails closed if cleanup reports an error. Fresh private working directories are created under that native parent without restoring caller HOME or credential values. The successful Windows run reports all six probe phases true: packaging availability, build availability, temporary-base existence, separation from the clean HOME, private-directory creation and nested bounded-process success. The guarded reader passed; only st_ctime_ns differed between path and descriptor metadata, as expected from the prior compatibility correction.
+
+### Local and static-analysis evidence
+
+The final implementation also completed the fixed-task suite locally on Linux: 161 passed and one expected Windows-only skip. Bundled inspection reported 3 skills / 3 files / zero findings, and the staged 39-file snapshot passed the source gate. Earlier in this revision a fresh local environment installed the unchanged locks offline with required hashes, and actual build, verify and install tasks exited 0. The local online setup failed closed because DNS resolution was unavailable; clean online setup and current advisory queries subsequently succeeded in native CI. No proxy or credential fallback was introduced.
+
+Bandit 1.9.4 coverage includes all 14 Python files, with the two changed Windows-fix files refreshed against the completed full scan. Findings remain 14: 0 High, 2 Medium and 12 Low, with no parse errors, skipped checks or suppressions. The two Medium findings are B506 on the reviewed SafeLoader subclass and B108 on the explicit /tmp parent used with securely created unique TemporaryDirectory children. Low findings concern intentional subprocess tooling/synthetic tests and deterministic fixture randomness. Each finding was reviewed, with none unresolved in the stated scope. The raw scanner exit remains 1.
+
+The independent publication-exposure workstream records its exact baseline, incremental commits, logs, raw detector counts and individual Git-identifier classifications in [PUBLICATION_EXPOSURE.md](PUBLICATION_EXPOSURE.md). It is not represented as a zero-finding raw scan or an independent human audit. Real credentials were not requested, retrieved or verified.
+
+This report records the verified implementation commit. A documentation-only successor does not change its Python, tests, dependencies or workflow. Such a successor still runs the full CI and source gate; consult its attached Actions result for the exact final documentation snapshot.
 
 ## Historical v0.1.3 verification
 
