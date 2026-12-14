@@ -12,7 +12,7 @@ Environment: Linux, Python 3.12.16, PyYAML 6.0.4. Build/audit tools were install
 | Bundled strict inspection | 3 skills, 3 files, zero findings; contents were not executed. |
 | Source gate integration | Clean source passes; an inline-allowlisted synthetic token blocks; index/worktree mismatch and token-like filenames reject without exposing values. |
 | Import/executable isolation | Root/scripts shadow modules stay inert under the isolated entrypoint; Git is resolved outside candidate paths. |
-| Process bounds | Combined stdout/stderr cap, timeout, ordinary descendant cleanup, inherited-pipe cleanup and reader-thread cleanup pass on Linux. Native Windows Job Object behavior awaits Windows CI. |
+| Process bounds | Combined stdout/stderr cap, timeout, ordinary descendant cleanup, inherited-pipe cleanup and reader-thread cleanup pass on Linux. Native Windows Job Object assignment-failure and descendant cleanup also pass in the remote run below. |
 | Distribution verification | Inert extra files/dependencies, altered RECORD/metadata, links, path collisions and archive-metadata amplification are rejected before installation. |
 | Offline installation | Hash-verified build and runtime wheels; isolated build and installed-wheel smoke outside the checkout. Final CI rebuilds the submitted source. |
 | Runtime advisories | pip-audit 2.10.1: PyYAML 6.0.4, zero known vulnerabilities, zero skipped packages. |
@@ -30,15 +30,46 @@ The only local skip is `test_windows_job_assignment_failure_is_closed`: Windows 
 - Raw backslash, NUL and invalid encoding in ZIP names are rejected before ZipInfo can normalize them. A 5,000-entry ZIP is rejected before ZipInfo allocation. A 5,000-key PAX fixture is rejected before tarfile metadata parsing. Local tracemalloc observations are about 59.9 KB and 316.6 KB respectively after preflight; these are fixture-specific Python allocations, not total-process memory guarantees.
 - Native Windows behavior cannot be inferred from POSIX mocks; the CI matrix below is the release gate.
 
-## Remote CI gate — pending final native correction
+## Remote CI gate — all seven jobs passed
 
-The initial v0.1.3 [run 49290299456](https://github.com/moscamara/hermes-agent-skills-toolkit/actions/runs/49290299456) stopped at YAML validation and executed no jobs; colon-bearing commands were moved to block scalars. The subsequent [run 49290775292](https://github.com/moscamara/hermes-agent-skills-toolkit/actions/runs/49290775292) passed all five Ubuntu jobs. macOS passed artifact checks but failed one temporary-path alias assumption in a test. Windows rejected legitimate input before building because of the stat/fstat timestamp semantic difference described in the security review. Those issues were corrected. The next [run 49292913968](https://github.com/moscamara/hermes-agent-skills-toolkit/actions/runs/49292913968) confirmed the Windows native fixture differed only in ctime, then passed its reader, offline build, artifact validation and installed-wheel smoke. Its unit step exposed a raw ZIP filename normalization bypass and a CRLF-expanded exact-byte fixture; both are corrected in this candidate. The five Ubuntu jobs passed 138 methods with one expected skip each. The macOS job was still queued when the next correction was prepared, so no macOS outcome is inferred from that run. A fresh complete native run is required.
+Implementation commit [1d2b2246f021deefaef10bcc498a83caaed701f9](https://github.com/moscamara/hermes-agent-skills-toolkit/commit/1d2b2246f021deefaef10bcc498a83caaed701f9) passed [run 49295953298](https://github.com/moscamara/hermes-agent-skills-toolkit/actions/runs/49295953298). All seven completed job logs were read, including test counts, skip reasons and the build/install checks. This report records that implementation; a documentation-only successor does not change its Python, test, dependency or workflow files. Consult the repository's Actions page for the result attached to a later commit.
 
-The subsequent [run 49294686298](https://github.com/moscamara/hermes-agent-skills-toolkit/actions/runs/49294686298) passed all five Ubuntu jobs and Windows, including 140 methods, artifact checks, installed-wheel smoke and strict bundled inspection. Its macos-latest job remained queued without a runner. The matrix now uses GitHub's supported standard **macos-15 ARM64** image as an explicit alternate pool; this changes the tested OS major and does not claim a result for macOS 26.
+| Runner | Actual Python | Passed | Expected skips | Total methods |
+|---|---|---:|---:|---:|
+| Ubuntu | 3.11.18 | 139 | 1 | 140 |
+| Ubuntu | 3.12.16 | 139 | 1 | 140 |
+| Ubuntu | 3.13.18 | 139 | 1 | 140 |
+| Ubuntu | 3.14.10 | 139 | 1 | 140 |
+| Ubuntu | 3.15.2 | 139 | 1 | 140 |
+| macOS 15.8.3, ARM64 | 3.15.2 | 137 | 3 | 140 |
+| Windows, x64 | 3.15.2 | 132 | 8 | 140 |
 
-The workflow defines seven jobs: Ubuntu Python 3.11, 3.12, 3.13, 3.14 and 3.15, plus macOS 15 ARM64 and Windows Python 3.15. This candidate does not treat that configuration as evidence of success. Completed job logs and exact skip counts will be recorded after the submitted commit runs.
+These are **140 distinct methods**, executed seven times: **964 passed executions and 16 expected skips**, with no failed test. The macOS runner reported build 24H241 and image macos-15-arm64 version 20261207.0585.1; its identity is observed rather than inferred from the workflow label.
 
-Every job must build/validate distributions, pass installed-wheel checks outside the checkout, run unit tests and strictly inspect bundled skills. Ubuntu/Python 3.12 additionally audits runtime and all locked tooling versions and scans the tracked source snapshot.
+Every job passed hash-locked dependency installation, an offline isolated build, complete distribution validation, installed-wheel checks outside the checkout and strict inspection of 3 skills / 3 files / zero findings. Ubuntu/Python 3.12 additionally logged zero known vulnerabilities and zero skipped packages for both the runtime audit and all 35 locked tooling versions, plus 35 tracked source files with no detected secrets. The runtime/tooling audit scopes overlap.
+
+The Windows synthetic fixture observed a difference only in st_ctime_ns between path and descriptor metadata, while the guarded reader returned the correct synthetic bytes. Job Object assignment-failure cleanup, descendant timeout cleanup and inherited-pipe cleanup explicitly passed. No real credential or candidate skill execution was used as a fixture.
+
+### Expected platform skips
+
+| Platform | Skipped tests and reasons |
+|---|---|
+| Each Ubuntu job | test_windows_job_assignment_failure_is_closed: Windows Job Objects are unavailable. |
+| macOS | test_actual_fd_bound_includes_scandir_duplicates: Linux descriptor accounting is unavailable; test_windows_job_assignment_failure_is_closed: Windows only; test_portable_path_collisions_fail_closed: the filesystem aliases case variants. |
+| Windows | test_actual_fd_bound_includes_scandir_duplicates: Linux descriptor accounting is unavailable; test_anchored_child_swap_before_open_rejected, test_anchored_parent_swap_cannot_redirect_file_open and test_anchored_root_swap_rejected: descriptor-relative traversal is unavailable; test_fifo_rejected_without_opening and test_fifo: FIFOs are unavailable; test_posix_same_size_rewrite_with_restored_mtime_rejected: POSIX change-time semantics are unavailable; test_portable_path_collisions_fail_closed: the filesystem aliases case variants. |
+
+These skips are explicit platform limitations, not tests counted as passing. Portable filesystem checks and raw ZIP-name regressions execute on Windows.
+
+### Corrections found by earlier native runs
+
+| Run | Observed outcome and follow-up |
+|---|---|
+| [49290299456](https://github.com/moscamara/hermes-agent-skills-toolkit/actions/runs/49290299456) | YAML validation failed before any job executed. Colon-bearing commands were moved to block scalars. |
+| [49290775292](https://github.com/moscamara/hermes-agent-skills-toolkit/actions/runs/49290775292) | All five Ubuntu jobs passed. macOS exposed a temporary-path alias assumption in a test. Windows exposed the stat/fstat timestamp semantic difference described in the security review. Both were corrected. |
+| [49292913968](https://github.com/moscamara/hermes-agent-skills-toolkit/actions/runs/49292913968) | All five Ubuntu jobs completed 138 methods: 137 passed and one expected skip each. Windows passed its native metadata probe, reader, build and installed-wheel checks, then exposed raw ZIP filename normalization and a CRLF-expanded exact-byte fixture. Both were corrected. The run was superseded and cancelled; macOS did not execute. |
+| [49294686298](https://github.com/moscamara/hermes-agent-skills-toolkit/actions/runs/49294686298) | All seven jobs ultimately succeeded, completing 140 methods each with the same platform skip counts as above. The delayed macos-latest job ran on macOS 26.7.3 ARM64, build 25G342, with Python 3.15.2. It completed while the explicit macos-15 runner change was already in flight. |
+
+The current matrix retains the explicit macos-15 ARM64 label. The preceding macOS 26 result is additional observed coverage of the same Python/test code, not a claim that every future runner image is tested.
 
 ## Static-analysis interpretation
 
