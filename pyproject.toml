@@ -1,15 +1,16 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools==84.2.1"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "hermes-skillguard-toolkit"
-version = "0.1.1"
+version = "0.1.2"
 description = "Read-only review tools and reusable workflows for AI agent skills"
 readme = "README.md"
 requires-python = ">=3.10"
-dependencies = ["PyYAML>=6.0.2,<7"]
-license = {text = "MIT"}
+dependencies = ["PyYAML==6.0.4"]
+license = "MIT"
+license-files = ["LICENSE"]
 
 [project.scripts]
 skillguard = "skillguard.__main__:main"

@@ -1,0 +1,2 @@
+# Build frontend; the backend is pinned in pyproject.toml.
+build==1.6.1

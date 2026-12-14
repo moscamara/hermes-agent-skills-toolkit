@@ -6,6 +6,7 @@ import os
 import re
 import sys
 import stat
+import unicodedata
 from pathlib import Path
 
 import yaml
@@ -21,10 +22,13 @@ SKIP_DIRS = {'.git', '.venv', '__pycache__', 'node_modules', '.pytest_cache'}
 TEXT_SUFFIXES = {'.md', '.txt', '.py', '.js', '.ts', '.json', '.yaml', '.yml', '.toml', '.sh', '.ps1', '.env', '.ini', '.cfg'}
 PATTERNS = {
     'private-key': re.compile(r'-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----'),
-    'github-token': re.compile(r'\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,})\b'),
-    'openai-key-like': re.compile(r'\bsk-(?:proj-|svcacct-)?[A-Za-z0-9_-]{30,}\b'),
-    'telegram-token-like': re.compile(r'\b\d{8,12}:[A-Za-z0-9_-]{30,}\b'),
-    'aws-key-like': re.compile(r'\b(?:AKIA|ASIA)[A-Z0-9]{16}\b'),
+    # A token can be embedded in a filename or next to an underscore. Word
+    # boundaries would miss those matches and could expose them in reports.
+    'github-token': re.compile(r'(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,})'),
+    # Allow underscore-prefixed keys without matching words such as task-...
+    'openai-key-like': re.compile(r'(?<![A-Za-z0-9])sk-(?:proj-|svcacct-)?[A-Za-z0-9_-]{30,}'),
+    'telegram-token-like': re.compile(r'\d{8,12}:[A-Za-z0-9_-]{30,}'),
+    'aws-key-like': re.compile(r'(?:AKIA|ASIA)[A-Z0-9]{16}'),
 }
 NAME = re.compile(r'^[a-z0-9]+(?:-[a-z0-9]+)*$')
 
@@ -48,6 +52,8 @@ class UniqueLoader(yaml.SafeLoader):
             self.depth -= 1
 
     def construct_mapping(self, node, deep=False):
+        if not isinstance(node, yaml.MappingNode):
+            raise yaml.YAMLError('expected a mapping node')
         keys = set()
         for key_node, _ in node.value:
             key = self.construct_object(key_node, deep=deep)
@@ -61,7 +67,7 @@ def issue(path, code, message, severity='error'):
     return {'path': path, 'code': code, 'severity': severity, 'message': message}
 
 
-def validate_skill(text, path):
+def validate_skill(text, path, folder_name=None):
     findings = []
     match = re.match(r'\A---\r?\n(.*?)\r?\n---\r?\n(.*)\Z', text, re.S)
     if not match:
@@ -70,14 +76,18 @@ def validate_skill(text, path):
         if len(match[1]) > 16_384:
             raise ValueError('metadata too large')
         meta = yaml.load(match[1], Loader=UniqueLoader)
-    except (yaml.YAMLError, ValueError, OverflowError, RecursionError):
+    except (yaml.YAMLError, ValueError, OverflowError, RecursionError,
+            TypeError, KeyError, IndexError, AttributeError):
+        # SafeLoader's built-in scalar constructors can raise these native
+        # exceptions for malformed explicit tags. Never echo parser errors:
+        # their messages may contain the untrusted input (including secrets).
         return [issue(path, 'frontmatter-yaml', 'Invalid or unsupported YAML metadata.')]
     if not isinstance(meta, dict):
         return [issue(path, 'frontmatter-mapping', 'Metadata must be a mapping.')]
     name, description = meta.get('name'), meta.get('description')
     if not isinstance(name, str) or len(name) > 64 or not NAME.fullmatch(name):
         findings.append(issue(path, 'name', 'Use a lowercase hyphenated skill name of up to 64 characters.'))
-    elif name != Path(path).parent.name:
+    elif name != (Path(path).parent.name if folder_name is None else folder_name):
         findings.append(issue(path, 'folder-name', 'Skill name must match its containing directory.'))
     if not isinstance(description, str) or not description.strip() or len(description) > 1024:
         findings.append(issue(path, 'description', 'Description must be nonempty text, up to 1024 characters.'))
@@ -97,23 +107,28 @@ def is_link(info):
 
 def safe_relative(path):
     return (isinstance(path, str) and 0 < len(path) <= MAX_PATH_LENGTH
-            and not any(ord(c) < 32 or ord(c) == 127 for c in path)
+            and not any(unicodedata.category(c) in {'Cc', 'Cf', 'Cs', 'Zl', 'Zp'} for c in path)
             and '\\' not in path and ':' not in path
             and all(part not in ('', '.', '..') for part in path.split('/'))
             and not any(pattern.search(path) for pattern in PATTERNS.values()))
+
+
+class UnsafeFileError(ValueError):
+    """An entry is a link or special file rather than a single regular file."""
 
 
 def read_regular(path, maximum):
     """Bounded regular-file read; do not open known links or special files."""
     before = path.lstat()
     if is_link(before) or not stat.S_ISREG(before.st_mode) or before.st_nlink > 1:
-        raise ValueError('unsafe file')
+        raise UnsafeFileError('unsafe file')
     flags = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0) | getattr(os, 'O_BINARY', 0)
     fd = os.open(path, flags)
     try:
         after = os.fstat(fd)
-        if (not stat.S_ISREG(after.st_mode) or after.st_nlink > 1
-                or (before.st_dev, before.st_ino) != (after.st_dev, after.st_ino)):
+        if not stat.S_ISREG(after.st_mode) or after.st_nlink > 1:
+            raise UnsafeFileError('unsafe file')
+        if (before.st_dev, before.st_ino) != (after.st_dev, after.st_ino):
             raise ValueError('file changed during inspection')
         with os.fdopen(fd, 'rb', closefd=False) as stream:
             data = stream.read(maximum + 1)
@@ -182,6 +197,11 @@ def scan(root):
                         break
                     try:
                         data = read_regular(p, min(MAX_BYTES, remaining))
+                    except UnsafeFileError:
+                        # DirEntry.stat() can omit link counts on Windows;
+                        # preserve the classification from authoritative reads.
+                        findings.append(issue(rel, 'non-regular-file', 'Links and special files are not inspected.'))
+                        continue
                     except (OSError, ValueError):
                         findings.append(issue(rel, 'read-error', 'Could not safely read file.'))
                         continue
@@ -204,7 +224,7 @@ def scan(root):
                                               'File hashed but not text-scanned.', 'error' if expected_text else 'warning'))
                         continue
                     if entry.name == 'SKILL.md':
-                        findings.extend(validate_skill(body, rel))
+                        findings.extend(validate_skill(body, rel, folder_name=p.parent.name))
                     # Check all UTF-8 files, regardless of their extension. One finding per rule per file.
                     outstanding = set(PATTERNS)
                     for lineno, line in enumerate(body.splitlines(), 1):
@@ -267,8 +287,9 @@ def main(argv=None):
         result = scan(args.root)
         errors = any(x['severity'] == 'error' or args.strict for x in result['findings'])
         if args.command == 'manifest':
-            if errors:
+            if result['findings']:
                 print(json.dumps(result['findings'], indent=2), file=sys.stderr)
+            if errors:
                 return 1
             output = {'format': 1, 'files': result['manifest']}
         elif args.command == 'verify':

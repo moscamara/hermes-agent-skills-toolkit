@@ -1,7 +1,15 @@
 name: SkillGuard checks
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: '23 6 * * 1'
+  workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: checks-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   test:
     runs-on: ${{ matrix.os }}
@@ -16,12 +24,27 @@ jobs:
           - {os: macos-latest, python: '3.13'}
           - {os: windows-latest, python: '3.13'}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python }}
-      - run: python -m pip install .
-      - run: python -m unittest discover -s tests -v
-      - run: skillguard check skills --strict
+      - name: Install build tooling
+        run: python -m pip install -r requirements-build.txt
+      - name: Build wheel through source distribution
+        run: python -m build
+      - name: Test installed distribution outside checkout
+        run: python scripts/verify_distribution.py --requirements-output dist/runtime-requirements.txt
+      - name: Install checkout for unit tests
+        run: python -m pip install .
+      - name: Unit and adversarial regression tests
+        run: python -m unittest discover -s tests -v
+      - name: Review bundled skills without executing them
+        run: python -m skillguard check skills --strict
+      - name: Install audit tooling
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
+        run: python -m pip install -r requirements-audit.txt
+      - name: Audit resolved runtime dependencies
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
+        run: python -m pip_audit --strict --progress-spinner off -r dist/runtime-requirements.txt
