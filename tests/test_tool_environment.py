@@ -380,6 +380,37 @@ class Fixture(unittest.TestCase):
                     self.assertRaises(environments.ToolEnvironmentError):
                 environments.run_task('source-check')
 
+    def test_windows_probe_reports_only_fixed_phase_booleans_and_fails_closed(self):
+        compile(environments.WINDOWS_PROBE, '<fixed-windows-probe>', 'exec')
+        fields = ('st_mode', 'st_dev', 'st_ino', 'st_nlink', 'st_size', 'st_mtime_ns',
+                  'st_ctime_ns', 'st_birthtime_ns', 'st_file_attributes')
+        phases = ('packaging_available', 'build_available', 'native_temp_base_exists',
+                  'native_temp_base_outside_clean_home', 'private_workdir_created',
+                  'nested_runner_succeeded')
+        report = {'path': dict.fromkeys(fields, 1), 'handle': dict.fromkeys(fields, 1),
+                  'reader_passed': True, 'phases': dict.fromkeys(phases, True)}
+        report['handle']['st_ctime_ns'] = 2
+        status, summary = environments._windows_probe_summary(report)
+        self.assertEqual(status, 0)
+        self.assertEqual(summary['differing_fields'], ['st_ctime_ns'])
+        for name in phases:
+            failed = {**report, 'phases': {**report['phases'], name: False}}
+            status, summary = environments._windows_probe_summary(failed)
+            self.assertEqual(status, 1)
+            self.assertFalse(summary['phases'][name])
+            self.assertEqual(summary['status'], 'failed')
+        marker = 'synthetic-private-native-detail'
+        invalid = [
+            {**report, 'reader_passed': 1},
+            {**report, 'phases': {**report['phases'], 'packaging_available': marker}},
+            {**report, 'phases': {**report['phases'], marker: True}},
+            {**report, 'path': {**report['path'], 'st_ino': marker}},
+        ]
+        for value in invalid:
+            with self.assertRaises(environments.ToolEnvironmentError) as error:
+                environments._windows_probe_summary(value)
+            self.assertNotIn(marker, str(error.exception))
+
 
 if __name__ == '__main__':
     unittest.main()

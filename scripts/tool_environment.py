@@ -71,30 +71,65 @@ sys.argv = ['skillguard', 'check', str(root / 'skills'), '--strict']
 runpy.run_module('skillguard', run_name='__main__')
 '''
 WINDOWS_PROBE = r'''
-import importlib.util, json, os, sys, time
+import contextlib, importlib, importlib.util, json, os, sys, time
 from pathlib import Path
 root, work = map(Path, sys.argv[1:])
-spec = importlib.util.spec_from_file_location('_native_reader_probe', root / 'skillguard/filesystem.py')
-reader = importlib.util.module_from_spec(spec)
-sys.modules[spec.name] = reader
-spec.loader.exec_module(reader)
+def reviewed(name, directory):
+    spec = importlib.util.spec_from_file_location('_native_probe_' + name, root / directory / (name + '.py'))
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+reader = reviewed('filesystem', 'skillguard')
+helper = reviewed('tool_environment', 'scripts')
+processes = reviewed('process_limits', 'scripts')
 fields = ('st_mode', 'st_dev', 'st_ino', 'st_nlink', 'st_size', 'st_mtime_ns', 'st_ctime_ns', 'st_birthtime_ns', 'st_file_attributes')
-path = work / 'fixture.txt'
-path.write_bytes(b'initial fixture')
-time.sleep(0.05)
-path.write_bytes(b'updated fixture')
-os.utime(path, ns=(1700000000000000000, 1700000000000000000))
-before = path.lstat()
-descriptor = os.open(path, os.O_RDONLY | getattr(os, 'O_BINARY', 0))
-try:
-    opened = os.fstat(descriptor)
-finally:
-    os.close(descriptor)
-print(json.dumps({
-    'path': {name: getattr(before, name, None) for name in fields},
-    'handle': {name: getattr(opened, name, None) for name in fields},
-    'reader_passed': reader.read_regular_file(path, 1024) == b'updated fixture',
-}))
+report = {'path': dict.fromkeys(fields), 'handle': dict.fromkeys(fields)}
+def attempt(operation):
+    try:
+        return bool(operation())
+    except Exception:
+        return False
+def file_probe():
+    path = work / 'fixture.txt'
+    path.write_bytes(b'initial fixture')
+    time.sleep(0.05)
+    path.write_bytes(b'updated fixture')
+    os.utime(path, ns=(1700000000000000000, 1700000000000000000))
+    before = path.lstat()
+    descriptor = os.open(path, os.O_RDONLY | getattr(os, 'O_BINARY', 0))
+    try:
+        opened = os.fstat(descriptor)
+    finally:
+        os.close(descriptor)
+    report['path'] = {name: getattr(before, name, None) for name in fields}
+    report['handle'] = {name: getattr(opened, name, None) for name in fields}
+    return reader.read_regular_file(path, 1024) == b'updated fixture'
+def private_directory():
+    with helper.private_tool_directory('skillguard-nested-probe-') as directory:
+        return directory.is_dir()
+def nested_process():
+    # Isolate job nesting from temp-folder discovery. This minimal stdlib child
+    # needs only native system bootstrap values, never caller credentials.
+    environment, _ = helper._windows_bootstrap()
+    environment.update(PYTHONUTF8='1', PYTHONIOENCODING='utf-8')
+    status, output, errors = processes.run_bounded(
+        [sys.executable, '-I', '-S', '-c', 'print("nested-probe-ok")'],
+        cwd=work, env=environment, timeout=15, max_output_bytes=1024)
+    return status == 0 and output.strip() == b'nested-probe-ok' and not errors
+with open(os.devnull, 'w', encoding='utf-8') as quiet:
+    with contextlib.redirect_stdout(quiet), contextlib.redirect_stderr(quiet):
+        report['reader_passed'] = attempt(file_probe)
+        report['phases'] = {
+            'packaging_available': attempt(lambda: importlib.import_module('packaging')),
+            'build_available': attempt(lambda: importlib.import_module('build')),
+            'native_temp_base_exists': attempt(lambda: helper._temp_base().is_dir()),
+            'native_temp_base_outside_clean_home': attempt(
+                lambda: not helper._temp_base().is_relative_to(Path(os.environ['HOME']).parent)),
+            'private_workdir_created': attempt(private_directory),
+            'nested_runner_succeeded': attempt(nested_process),
+        }
+print(json.dumps(report))
 '''
 
 
@@ -390,6 +425,27 @@ def _audit_file(path):
     return _audit_summary(status, data, expected)
 
 
+def _windows_probe_summary(report):
+    fields = {'st_mode', 'st_dev', 'st_ino', 'st_nlink', 'st_size', 'st_mtime_ns',
+              'st_ctime_ns', 'st_birthtime_ns', 'st_file_attributes'}
+    phases = {'packaging_available', 'build_available', 'native_temp_base_exists',
+              'native_temp_base_outside_clean_home', 'private_workdir_created',
+              'nested_runner_succeeded'}
+    _require(set(report) == {'path', 'handle', 'reader_passed', 'phases'}
+             and type(report['reader_passed']) is bool
+             and isinstance(report['phases'], dict) and set(report['phases']) == phases
+             and all(type(value) is bool for value in report['phases'].values()))
+    for key in ('path', 'handle'):
+        _require(isinstance(report[key], dict) and set(report[key]) == fields
+                 and all(value is None or type(value) is int for value in report[key].values()))
+    passed = report['reader_passed'] and all(report['phases'].values())
+    return (0 if passed else 1), {
+        'status': 'passed' if passed else 'failed', 'reader_passed': report['reader_passed'],
+        'phases': report['phases'],
+        'differing_fields': sorted(name for name in fields if report['path'][name] != report['handle'][name]),
+    }
+
+
 def run_task(task):
     _require(task in TASKS)
     wheelhouse = ROOT / 'dist/dependency-wheels'
@@ -454,15 +510,7 @@ def run_task(task):
         _require(os.name == 'nt')
         with private_tool_directory('skillguard-probe-') as work:
             report = _json_report(_checked(_python('-c', WINDOWS_PROBE, ROOT, work), timeout=30))
-        fields = {'st_mode', 'st_dev', 'st_ino', 'st_nlink', 'st_size', 'st_mtime_ns',
-                  'st_ctime_ns', 'st_birthtime_ns', 'st_file_attributes'}
-        _require(set(report) == {'path', 'handle', 'reader_passed'} and report['reader_passed'] is True)
-        for key in ('path', 'handle'):
-            _require(isinstance(report[key], dict) and set(report[key]) == fields
-                     and all(value is None or type(value) is int for value in report[key].values()))
-        return 0, {'status': 'passed', 'reader_passed': True,
-                   'differing_fields': sorted(name for name in fields
-                                              if report['path'][name] != report['handle'][name])}
+        return _windows_probe_summary(report)
     return 0, {'status': 'passed'}
 
 
