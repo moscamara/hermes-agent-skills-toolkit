@@ -89,7 +89,7 @@ Baselines must be outside the candidate tree, contain unique portable paths and 
 
 ## Development and verification
 
-CI covers Linux with Python 3.11 through 3.15, plus macOS and Windows with Python 3.15. Each job builds and verifies distributions, tests an offline installed wheel outside the checkout, runs regressions and strictly checks the three bundled skills. Platform-specific skips are reported explicitly.
+CI covers Linux with Python 3.11 through 3.15, plus macOS 15 ARM64 and Windows with Python 3.15. Each job builds and verifies distributions, tests an offline installed wheel outside the checkout, runs regressions and strictly checks the three bundled skills. Platform-specific skips are reported explicitly. The macOS job uses GitHub's standard macos-15 image; tested OS versions are reported rather than inferred from a latest label.
 
 The Ubuntu/Python 3.12 job also audits resolved runtime artifacts and every locked build/audit dependency version. A separate bounded secret gate scans staged tracked source with credential verification disabled, all 27 pinned detector plugins enabled, and no inline allowlist suppression. It rejects index/worktree differences rather than declaring a different snapshot clean. Its reviewed helper code and interpreter must be trusted; it is not a sandbox for an untrusted repository.
 
