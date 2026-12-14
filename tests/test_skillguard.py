@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from skillguard.__main__ import compare, main, scan, validate_skill, load_baseline, safe_relative
+from skillguard.__main__ import compare, main, scan, validate_skill, load_baseline, safe_relative, baseline_structure
 
 GOOD = '---\nname: demo\ndescription: Review a staged skill.\n---\n# Review\n'
 
@@ -27,10 +27,33 @@ class SkillGuardTests(unittest.TestCase):
     def test_valid(self):
         self.assertEqual(scan(self.root)['findings'], [])
 
+    def test_invalid_cli_arguments_do_not_echo_input(self):
+        synthetic = 'gh' + 'p_' + 'X' * 36
+        for args in [[synthetic], ['check', str(self.root), '--bad_' + synthetic],
+                     ['check', str(self.root), '--bad_\x1b[31m']]:
+            with self.subTest(argument_count=len(args)):
+                output = io.StringIO()
+                with contextlib.redirect_stderr(output):
+                    with self.assertRaises(SystemExit) as error:
+                        main(args)
+                self.assertEqual(error.exception.code, 2)
+                self.assertNotIn(synthetic, output.getvalue())
+                self.assertNotIn(str(self.root), output.getvalue())
+                self.assertNotIn('\x1b', output.getvalue())
+                self.assertIn('usage', output.getvalue())
+
     def test_single_skill_root(self):
         self.assertEqual(scan(self.skill.parent)['findings'], [])
         self.skill.write_text(GOOD.replace('name: demo', 'name: wrong'), encoding='utf-8')
         self.assertIn('folder-name', {x['code'] for x in scan(self.skill.parent)['findings']})
+
+    def test_case_variant_skill_cannot_bypass_metadata_check(self):
+        variant = self.root / 'other' / 'skill.md'
+        variant.parent.mkdir()
+        variant.write_text('malformed metadata', encoding='utf-8')
+        codes = self.codes()
+        self.assertIn('skill-filename', codes)
+        self.assertIn('frontmatter', codes)
 
     def test_missing_frontmatter(self):
         self.assertIn('frontmatter', {x['code'] for x in validate_skill('# x', 'demo/SKILL.md')})
@@ -77,6 +100,20 @@ class SkillGuardTests(unittest.TestCase):
     def test_folder_mismatch(self):
         self.skill.write_text(GOOD.replace('name: demo', 'name: another'))
         self.assertIn('folder-name', self.codes())
+
+    def test_decoded_yaml_control_characters_rejected(self):
+        for value in [r'"\uD800"', r'"\0"', r'"\e[31mReview"', r'"Review \u202Ecode"']:
+            for field in ['description', 'extra']:
+                with self.subTest(value=value, field=field):
+                    metadata = 'name: demo\ndescription: Review.\n'
+                    if field == 'description':
+                        metadata = 'name: demo\n'
+                    self.skill.write_text('---\n' + metadata + field + ': ' + value + '\n---\nReview.\n', encoding='utf-8')
+                    self.assertIn('metadata-text', self.codes())
+
+    def test_normal_unicode_and_multiline_metadata_allowed(self):
+        self.skill.write_text('---\nname: demo\ndescription: |\n  ตรวจสอบไฟล์\n  Review files.\nextra: ["คู่มือ", {note: "ข้อมูล"}]\n---\nReview.\n', encoding='utf-8')
+        self.assertEqual(scan(self.root)['findings'], [])
 
     def test_empty_body(self):
         self.skill.write_text(GOOD.replace('# Review', ''))
@@ -177,6 +214,26 @@ class SkillGuardTests(unittest.TestCase):
         (self.root / 'คู่มือ.md').write_text('คู่มือ', encoding='utf-8')
         self.assertEqual(scan(self.root)['findings'], [])
 
+    def test_nonportable_and_reserved_paths_rejected(self):
+        for component in ['CON', 'nul.txt', 'COM1', 'LPT¹.txt', 'AUX .cfg', 'CONIN$',
+                          'trailing.', 'trailing ', 'a?b', 'a*b', 'a|b', 'a"b', '<name>']:
+            with self.subTest(component=component):
+                self.assertFalse(safe_relative('demo/' + component))
+        self.assertTrue(safe_relative('demo/console.md'))
+        self.assertTrue(safe_relative('demo/[notes]{draft}.md'))
+
+    def test_portable_path_collisions_fail_closed(self):
+        lower, upper = self.root / 'notes.txt', self.root / 'NOTES.txt'
+        lower.write_text('one', encoding='utf-8')
+        if upper.exists():
+            self.skipTest('filesystem aliases case variants')
+        upper.write_text('two', encoding='utf-8')
+        self.assertIn('path-collision', self.codes())
+        output, errors = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(errors):
+            self.assertEqual(main(['manifest', str(self.root), '--strict']), 1)
+        self.assertEqual(output.getvalue(), '')
+
     def test_long_task_and_risk_names_are_not_openai_keys(self):
         for filename in ['task-review-the-security-of-the-new-application.md',
                          'risk-assessment-for-the-current-library-and-tools.md']:
@@ -222,6 +279,43 @@ class SkillGuardTests(unittest.TestCase):
         with patch('skillguard.__main__.MAX_ENTRIES', 3):
             self.assertIn('entry-limit', self.codes())
 
+    def test_depth_budget_refuses_manifest(self):
+        output, errors = io.StringIO(), io.StringIO()
+        with patch('skillguard.__main__.MAX_DIRECTORY_DEPTH', 0):
+            with contextlib.redirect_stdout(output), contextlib.redirect_stderr(errors):
+                self.assertEqual(main(['manifest', str(self.root), '--strict']), 1)
+        self.assertEqual(output.getvalue(), '')
+        self.assertIn('depth-limit', errors.getvalue())
+
+    def test_directory_swap_refuses_manifest_without_outside_content(self):
+        from skillguard import filesystem as fs
+        outside = Path(self.temp.name) / 'outside'
+        outside.mkdir()
+        synthetic = 'gh' + 'p_' + 'X' * 36
+        (outside / 'SKILL.md').write_text(GOOD + synthetic, encoding='utf-8')
+        probe = Path(self.temp.name) / 'probe'
+        try:
+            probe.symlink_to(outside, target_is_directory=True)
+            probe.unlink()
+        except OSError:
+            self.skipTest('directory symlinks unavailable')
+        original = fs._scandir
+        swapped = []
+        def swap(path):
+            if not swapped:
+                self.root.rename(Path(self.temp.name) / 'original')
+                self.root.symlink_to(outside, target_is_directory=True)
+                swapped.append(True)
+            return original(path)
+        output, errors = io.StringIO(), io.StringIO()
+        with patch.object(fs, '_scandir', swap):
+            with contextlib.redirect_stdout(output), contextlib.redirect_stderr(errors):
+                self.assertEqual(main(['manifest', str(self.root), '--strict']), 1)
+        self.assertTrue(swapped)
+        self.assertEqual(output.getvalue(), '')
+        self.assertIn('directory-changed', errors.getvalue())
+        self.assertNotIn(synthetic, errors.getvalue())
+
     def test_total_byte_budget(self):
         (self.root / 'large.txt').write_text('x' * 100)
         with patch('skillguard.__main__.MAX_TOTAL_BYTES', 10):
@@ -256,6 +350,65 @@ class SkillGuardTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             load_baseline(baseline, self.root)
 
+    def test_baseline_structure_rejected_before_object_allocation(self):
+        baseline = Path(self.temp.name) / 'baseline.json'
+        for data in ['{"format":1,"files":[' + ','.join(['{"a":{}}'] * 1000) + ']}',
+                     '{"format":1,"files":{"a":{"nested":"value"}}}']:
+            baseline.write_text(data, encoding='utf-8')
+            with patch('skillguard.__main__.json.loads', side_effect=AssertionError('must not allocate malformed object graph')):
+                with self.assertRaises(ValueError):
+                    load_baseline(baseline, self.root)
+
+    def test_baseline_strings_containing_structure_characters(self):
+        baseline = Path(self.temp.name) / 'baseline.json'
+        files = {'demo/[notes]{draft}.md': '0' * 64}
+        baseline.write_text(json.dumps({'files': files, 'format': 1}, indent=2), encoding='utf-8')
+        self.assertEqual(load_baseline(baseline, self.root), files)
+        # Lexical preflight allows escaped quotes; portable path validation
+        # separately rejects filenames that Windows cannot represent safely.
+        baseline_structure(json.dumps({'files': {'[x]{y}".md': '0' * 64}, 'format': 1}))
+
+    def test_baseline_member_budget_before_allocation(self):
+        baseline = Path(self.temp.name) / 'baseline.json'
+        baseline.write_text(json.dumps({'format': 1, 'files': {f'{i}.md': '0' * 64 for i in range(3)}}), encoding='utf-8')
+        with patch('skillguard.__main__.MAX_ENTRIES', 2):
+            with patch('skillguard.__main__.json.loads', side_effect=AssertionError('must not allocate over-budget members')):
+                with self.assertRaises(ValueError):
+                    load_baseline(baseline, self.root)
+
+    def test_manifest_refuses_output_it_cannot_read_back(self):
+        nested = self.root / ('คู่มือ' * 5)
+        nested.mkdir()
+        (nested / 'notes.txt').write_text('review', encoding='utf-8')
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            self.assertEqual(main(['manifest', str(self.root), '--strict']), 0)
+        valid = output.getvalue()
+        baseline = Path(self.temp.name) / 'baseline.json'
+        baseline.write_text(valid, encoding='utf-8')
+        with patch('skillguard.__main__.MAX_BASELINE_BYTES', len(valid.encode('utf-8'))):
+            self.assertEqual(load_baseline(baseline, self.root), json.loads(valid)['files'])
+        output, errors = io.StringIO(), io.StringIO()
+        with patch('skillguard.__main__.MAX_BASELINE_BYTES', len(valid.encode('utf-8')) - 1):
+            with contextlib.redirect_stdout(output), contextlib.redirect_stderr(errors):
+                self.assertEqual(main(['manifest', str(self.root), '--strict']), 1)
+        self.assertEqual(output.getvalue(), '')
+        self.assertIn('baseline-size', errors.getvalue())
+
+    def test_manifest_output_ignores_locale_and_newline_expansion(self):
+        raw = io.BytesIO()
+        wrapper = io.TextIOWrapper(raw, encoding='utf-16', newline='\r\n')
+        with contextlib.redirect_stdout(wrapper):
+            self.assertEqual(main(['manifest', str(self.root), '--strict']), 0)
+        wrapper.flush()
+        data = raw.getvalue()
+        self.assertNotIn(b'\r', data)
+        self.assertEqual(json.loads(data.decode('ascii'))['format'], 1)
+        baseline = Path(self.temp.name) / 'baseline.json'
+        baseline.write_bytes(data)
+        self.assertEqual(load_baseline(baseline, self.root), scan(self.root)['manifest'])
+        wrapper.detach()
+
     def test_baseline_nonfinite_and_escaped_duplicates(self):
         baseline = Path(self.temp.name) / 'baseline.json'
         for data in [
@@ -275,6 +428,8 @@ class SkillGuardTests(unittest.TestCase):
             {'format': 1, 'files': {'../outside': '0' * 64}},
             {'format': 1, 'files': {'/outside': '0' * 64}},
             {'format': 1, 'files': {'gh' + 'p_' + 'X' * 36: '0' * 64}},
+            {'format': 1, 'files': {'NUL.txt': '0' * 64}},
+            {'format': 1, 'files': {'a.txt': '0' * 64, 'A.txt': '1' * 64}},
         ]:
             baseline.write_text(json.dumps(value))
             with self.assertRaises(ValueError):

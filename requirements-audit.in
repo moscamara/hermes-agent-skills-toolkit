@@ -1,0 +1,3 @@
+# Audit tooling is not a runtime dependency.
+pip-audit==2.10.1
+detect-secrets==1.5.0

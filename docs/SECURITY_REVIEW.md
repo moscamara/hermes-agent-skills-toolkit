@@ -1,47 +1,72 @@
-# Pre-publication security review — 2026-12-14
+# Security review — v0.1.3 development preview
 
-## Scope and conclusion
+Review date: 2026-12-14.
 
-This maintainer-assisted, AI-assisted review starts from `06706bdde96eab7a5e3765d11188c34d51098604` (v0.1.1) and covers the v0.1.2 corrections, tests, packaging, GitHub Actions and reachable repository history. It is not an independent human audit, penetration test, certification or Codex Security Cloud scan.
+## Scope and interpretation
 
-The confirmed source issues below are fixed. Publication readiness is for a **development preview with the documented static-tree scope**. The observed verification results and the final CI gate are recorded in [TEST_REPORT.md](TEST_REPORT.md).
+This second maintainer-assisted, AI-assisted review starts from v0.1.2 commit `76a0a21fd93aa13f763bfe3963b774aaff4e848a`. It covers the CLI, hostile metadata/baseline inputs, filesystem reads, distribution validation, CI, dependency locks and source-secret checks. The previous captured history was extended and rescanned. It is not an independent human audit, penetration test, certification or Codex Security Cloud scan.
 
-## Confirmed findings and corrections
+The intended release remains a **development preview for a static, separately staged tree**. Tests of individual race defenses do not establish safety for a concurrently writable tree. Actual final test and CI results are recorded in [TEST_REPORT.md](TEST_REPORT.md).
 
-| ID | Finding | Correction and verification |
+## Findings and corrections
+
+| ID | Confirmed behavior or review gap | Correction and evidence |
 |---|---|---|
-| SG-07 | Malformed explicit YAML tags could raise native parser exceptions, terminate the scan and expose input through a traceback. | Validate mapping node types and normalize malformed scalar/collection errors into redacted findings. Regression cases cover bool, int, float, timestamp, map and set; a synthetic token is never emitted, and a second file is still inspected. |
-| SG-08 | A token after an underscore in a filename could evade a word-boundary pattern and appear in the manifest. | Recognize the demonstrated prefix forms; reject and redact their paths. Test all commands, text matches and benign long task/risk filenames. |
-| SG-09 | Windows could detect a hard link during the authoritative file read but classify it as a generic read error. The old CI run failed. | Preserve a dedicated unsafe-file exception and report `non-regular-file`. Both pre-open and descriptor checks remain intact; retain the real hard-link regression. |
-| SG-10 | Scanning a single skill folder incorrectly compared its name with an empty relative parent name. | Pass the actual folder name separately from the relative report path. Test a valid and an invalid name at a single-skill root. |
-| SG-11 | Non-strict manifest generation silently discarded warnings about exclusions and unscanned binary content. | Emit findings on stderr while keeping stdout machine-readable. Strict mode refuses to emit a baseline when warnings exist. |
-| SG-12 | Installation and packaging were not tested independently of the checkout. | Build a source archive, build its wheel, verify metadata/license/contents, and install the wheel in a fresh environment outside the source tree. Check import origin, CLI, changes and redaction. |
+| SG-13 | In v0.1.2, replacing a checked root/child directory with a symlink between path operations could read outside the selected tree. This required concurrent mutation, which was outside the old documented model. | Capable POSIX traversal now uses open directory descriptors, no-follow opens and identity checks. Other platforms use repeated portable checks. Regressions deterministically replace roots, children and parents at read boundaries. Links, special files, hard links and observed device crossings fail closed. The static-tree requirement remains. |
+| SG-14 | A 3,949,793-byte wrong-schema JSON baseline expanded into hundreds of thousands of objects before schema validation. Under a 128 MiB address-space cap, MemoryError escaped the old CLI. | A quote/escape-aware flat-structure preflight bounds object depth, count and entries before JSON parsing. Numeric parsing accepts only the supported format value. The same payload now exits 2 without emitting a baseline. |
+| SG-15 | A valid tree with long Unicode paths could generate a 5,134,014-byte manifest successfully although the verifier rejects baselines above 4,000,000 bytes. Platform newline/encoding expansion could also change the written size. | Validate the exact serialized bytes including the final newline, emit ASCII/LF bytes directly, and leave stdout empty on an oversized manifest. Boundary and encoding regressions verify round-trip behavior. |
+| SG-16 | YAML escapes could produce surrogate, NUL, escape or bidirectional-format characters after parsing and still pass metadata checks. | Inspect decoded strings recursively, including keys and nested collections, while preserving normal Unicode and tab/CR/LF text. Invalid values yield a generic metadata finding. |
+| SG-17 | Argparse errors could echo a synthetic secret supplied as an invalid argument. | Fixed program labels and generic argument errors avoid reproducing arbitrary argv values or terminal control sequences. All CLI commands retain machine-readable, redacted findings. |
+| SG-18 | Differently cased skill filenames could bypass metadata validation in a collection with another valid skill. Filenames also lacked an explicit cross-platform alias policy. | Inspect case-insensitive matches and require exact SKILL.md spelling. Reject reserved names, invalid portable characters, trailing dots/spaces and case/Unicode-normalization collisions. This portability policy is conservative; it is not evidence of a demonstrated Windows device exploit. |
+| SG-19 | The old distribution verifier allowed unexpected archive contents or dependency metadata rather than binding the complete artifact to reviewed source. | Validate exact file sets and bytes, metadata fields, dependency graph, entry point and every wheel RECORD hash/size before installation. Inert fixtures with extra .pth files, dependencies, links, collisions or altered metadata are rejected without installing them. |
+| SG-20 | Version pins did not constrain downloaded artifact bytes, and recurring advisory coverage focused on runtime dependencies. | Universal SHA-256 locks, binary-only downloads, verified wheelhouses, offline isolated builds and hash-constrained installations now cover the runtime and build/audit tooling. The smoke environment also uses the pinned installer. |
+| SG-21 | Reviewing the new source gate found import shadowing, index/worktree mismatch, output limits applied only after execution, and an uncontrolled default worker pool. | Explicit reviewed helper imports, isolated Python startup, exact indexed Git-blob checks, bounded concurrent output capture and a serial pinned scanner address these issues. No candidate Python file is imported. These were corrected during development of the new gate. |
+| SG-22 | Bare Git command resolution and inherited Git environment overrides could select a different executable or index in some environments. | Resolve an absolute Git executable from trusted absolute search paths, exclude candidate directories, remove Git overrides and validate the repository root. Synthetic regression cases cover selection and scope; no native Windows exploit is claimed. |
+| SG-23 | Archive readers could allocate central-directory or PAX metadata before checking entry counts; a single large gzip read also caused unnecessary transient allocation. | Preflight archive metadata and use bounded chunked decompression before constructing high-level archive objects. Regressions use inert oversized metadata and retain compatibility with the pinned builder. |
 
-The v0.1.1 entry/byte/metadata budgets, duplicate-key rejection, special-file rejection and read-only workflow permissions are retained. Unicode control/format/surrogate/line-separator paths are now rejected while normal Unicode filenames remain supported.
+Earlier v0.1.2 fixes remain: safe handling of malformed explicit YAML tags, redaction of prefixed token-like paths, Windows hard-link classification, single-skill root naming and visible manifest warnings.
 
-## Repository and supply-chain review
+## Measured resource reproduction
 
-The pre-change historical inventory contains seven reachable commits: three main-branch commits, two Dependabot branch commits and two GitHub-generated PR merge commits. All five unique trees were complete, all parents were accounted for, and all 30 unique file blobs (58,592 bytes) were verified against their Git blob IDs before scanning. Paths, commit messages and the seven observed refs were included. The new candidate source was scanned separately. This does not cover unreachable/dangling objects, deleted remote refs, or unrelated accounts.
+On Linux with Python 3.12.16 and PyYAML 6.0.4, each JSON experiment used a fresh child process and the same 3,949,793-byte payload. The address-space cap was set after importing the reviewed scanner module; peak RSS includes the child's lifetime.
 
-Detect-secrets 1.5.0 ran with all 27 default detectors, credential verification disabled, and inline allowlist filtering disabled for the history scan. There were no content or commit-message findings. Metadata/ref entropy hits were individually matched to known Git object IDs or audit-generated digests; none remained unresolved. Supplemental project-pattern checks also found no matches in that historical corpus. Newly added source is checked separately.
+| Version | Address-space cap | Result | Peak RSS |
+|---|---|---|---|
+| 0.1.2 | 128 MiB | MemoryError escaped the CLI | 103,436 KiB |
+| 0.1.2 | 192 MiB | Normal schema rejection, exit 2 | 167,472 KiB (about 163.5 MiB) |
+| 0.1.3 | 128 MiB | Preflight rejection, exit 2 | 20,912 KiB (about 20.4 MiB) |
+| 0.1.3 | 192 MiB | Preflight rejection, exit 2 | 20,912 KiB (about 20.4 MiB) |
 
-The implementation candidate source snapshot contains 23 release files and was separately scanned with detect-secrets using the same 27 detectors and no inline allowlist suppression: zero findings. A subsequent documentation-only update records the completed CI evidence and reporting instructions.
+These are measurements for this payload and environment, not a portable memory guarantee. Regression tests assert rejection before the JSON object decoder is called, rather than relying on a timing threshold.
 
-Bandit 1.9.4 reported three findings across all Python files, with no parse errors or skipped checks. B506 flags `yaml.load(..., Loader=UniqueLoader)`; this is a reviewed false positive because `UniqueLoader` directly subclasses `yaml.SafeLoader` and unsafe object tags are regression-tested. B404 and B603 are Low findings for the distribution verifier's intentional subprocess import and invocation: it runs this project's trusted build/test commands with argument lists, no shell and a 180-second timeout. Candidate skill content is never executed. No rule suppression was added, and Bandit's raw exit code remains 1; these are reviewed findings, not an automated clean pass.
+## History and credential scope
 
-Runtime PyYAML is pinned to the tested 6.0.4 version. Build/backend/audit tool versions are pinned, GitHub Actions use reviewed full commit IDs, checkout credentials are not persisted, and the workflow token has only read access to repository contents. The strict runtime advisory audit derives its package list from pip's actual clean-wheel installation report. Advisories can change after a passing run.
+The refreshed historical corpus contains nine captured commits and seven complete unique trees: the previous seven-commit inventory plus both v0.1.2 commits. All parent relationships are accounted for. All 49 unique file blobs, totaling 142,340 bytes, were checked against their Git blob IDs before rescanning.
 
-The included source/workflow documents contain no vendored third-party asset bundle. The existing MIT license and maintainer copyright are retained. Historical authors use GitHub noreply email addresses. Automated scanning is not proof of ownership or absence of every kind of private information.
+The history scan inspected 61 text inputs covering those blobs, commit messages, paths, captured ref names and author/committer metadata. It used detect-secrets 1.5.0 with 27 detectors, credential verification disabled, no inline allowlist filter, and no lock/non-text/swagger filename exclusion. It reported zero findings. Current source is scanned separately; see the verification report.
 
-## Residual limits
+The corpus includes previously captured PR merge refs that are no longer returned in the latest three-ref inventory. It is an explicitly captured historical scope, not a claim to inspect all dangling objects, deleted remote refs, unrelated accounts or every possible form of personal data.
 
-- Inspect only a static staged directory with trusted ancestors. Concurrent ancestor replacement, bind mounts and hostile filesystems are outside the supported threat model. This tool does not sandbox execution.
-- A small pattern set cannot detect every secret or private record. Encoded/unknown credentials, malicious prompts and malicious code can pass. Do not publish unreviewed candidate logs.
-- Warnings indicate incomplete text inspection; release checks should use `--strict`. Skipped dependency/VCS directories must be reviewed separately.
-- A content manifest does not authenticate origin or cover permissions, ownership or ACLs. Keep the baseline outside the candidate tree and protect it independently.
-- Hermes format compatibility was inspected statically against official documentation. No live agent loading or execution was performed.
-- Before promoting this project for production security decisions, obtain independent human review and integration evidence. Those claims are outside this public development preview.
+The existing MIT license and maintainer copyright are retained. Historical authors use GitHub noreply addresses. No vendored asset collection was introduced. Automated scans do not establish ownership or licensing provenance for arbitrary future contributions.
 
-## Publication operation
+## Supply-chain and CI controls
 
-Enable a private security-reporting channel when making the repository public and follow [SECURITY.md](../SECURITY.md). Publishing the source does not by itself establish production suitability or eligibility for any sponsorship program. Repository visibility and release creation are separate maintainer decisions.
+The dependency lock files constrain accepted artifact hashes and exact versions. The verifier compares source and wheel contents, checks generated metadata, and derives advisory input from the actual offline runtime installation report. Tooling audits include every version in the universal locks, including platform-conditional tools. Hashes protect identity relative to a reviewed lock; they are not signatures, upstream trust proofs or a guarantee against undiscovered vulnerabilities.
+
+GitHub Actions are pinned by full commit ID. Checkout credentials are not persisted, workflow permissions are read-only, privileged pull-request triggers are absent, and scheduled CI repeats the checks. Build tools, tests and repository helpers execute reviewed code. This workflow does not make an arbitrary untrusted repository safe to build or test.
+
+The source gate accepts only exact indexed regular UTF-8 files within its budgets. It checks copied bytes against indexed Git objects, rejects portable aliases, and scans a temporary snapshot in an isolated serial process. Output capture is bounded while produced and never printed verbatim. The broader detector set is for maintainer source review; the public SkillGuard CLI retains its smaller documented pattern set.
+
+## Residual limits and review judgment
+
+Final static analysis reported 12 Bandit findings: one Medium warning on the reviewed SafeLoader subclass and 11 Low findings for deliberate subprocess tooling/tests and deterministic synthetic data. Each was assessed without suppressing rules; none remains unresolved in the stated scope. The raw scanner exit is 1. See the verification report for the complete classification.
+
+- **Static input remains necessary on every backend.** Active POSIX descriptor anchoring improves confinement; portable path checks do not provide identical atomic guarantees. Neither mode notices every change in an already completed subtree or creates an atomic snapshot.
+- Trusted ancestors, a trusted interpreter/toolchain and ordinary local filesystems are assumptions. Same-device bind mounts, hostile filesystems and concurrently replaced trusted source/wheelhouses are outside scope.
+- The process helper manages trusted tools and ordinary descendants. It is not an operating-system sandbox against a hostile executable that deliberately escapes process groups or races job assignment.
+- Unknown/encoded credentials, personal information, malicious prompts and arbitrary malicious code may pass. Strict mode rejects incomplete text inspection but cannot prove benign behavior.
+- A content baseline does not authenticate origin or cover modes, ownership or ACLs. A malicious baseline defeats the comparison.
+- Some valid POSIX names are intentionally rejected for portability. Exact index checks intentionally reject CRLF/clean-filter differences; use an exact-byte checkout.
+- No live Hermes/Codex execution, external adoption, independent human audit or production certification is established.
+
+Enable private vulnerability reporting when the repository becomes public, following [SECURITY.md](../SECURITY.md). Repository visibility, release creation and eligibility for a support program remain separate from the technical results.

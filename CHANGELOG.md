@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.3 (2026-12-14, development preview)
+
+- Anchor supported POSIX traversal and reads to verified directory descriptors. Add portable identity checks, cross-device rejection, bounded depth and reliable resource cleanup; retain the static-tree requirement on every platform.
+- Reject baseline container expansion before JSON allocation. Restrict numeric parsing to the supported schema and reject serialized manifests exceeding the reader's byte limit.
+- Keep JSON stdout stable across encodings/newlines. Redact invalid CLI argument errors and reject decoded YAML control/format characters.
+- Enforce portable paths, reject case/Unicode-normalization collisions, and require the exact SKILL.md filename while inspecting differently cased metadata files.
+- Require Python 3.11 or newer; expand CI to Python 3.11–3.15 on Linux and Python 3.15 on macOS/Windows.
+- Add universal artifact hashes, binary-only downloads, offline isolated builds and hash-verified installation with a pinned installer.
+- Validate complete distribution contents, metadata, source-byte equality and wheel RECORD; reject unexpected executable files and runtime dependencies before installation.
+- Audit runtime and locked tooling dependencies. Add a bounded, isolated tracked-source secret gate with index/snapshot identity checks and no credential verification or inline allowlist suppression.
+- Extend adversarial regressions and record actual platform results, residual race limitations and the distinction from an independent security audit.
+
 ## 0.1.2 (2026-12-14, development preview)
 
 - Handle malformed explicitly tagged YAML without crashing or exposing input through tracebacks; continue inspecting other files.

@@ -2,39 +2,47 @@
 
 An independent, early-stage toolkit for reviewing and maintaining reusable AI agent skills. It is not affiliated with Nous Research or OpenAI.
 
-**Status:** v0.1.2 development preview. SkillGuard performs bounded local checks; it is not a security boundary. See the [verification report](docs/TEST_REPORT.md) and [security review](docs/SECURITY_REVIEW.md) for actual evidence and limits. No production certification or external adoption is claimed.
+**Status:** v0.1.3 development preview. SkillGuard performs bounded local checks; it is not a security boundary. The [verification report](docs/TEST_REPORT.md) records actual outcomes, and the [security review](docs/SECURITY_REVIEW.md) explains findings and remaining limits. No production certification or external adoption is claimed.
 
 ## Why this exists
 
 Agent skills combine natural-language instructions, scripts and metadata. Before enabling an unfamiliar skill, maintainers need a repeatable way to check basic structure, find recognizable credential patterns, and detect file changes. SkillGuard provides that first review step, accompanied by three reusable review workflows.
 
-## Quick start
+## Install from a reviewed checkout
 
-From a checkout of this repository, use Python 3.10 or newer. Create and activate a virtual environment for your OS, then run:
-
-```sh
-python -m pip install .
-python -m skillguard check skills --strict
-python -m unittest discover -s tests -v
-```
-
-Inspect a separately staged third-party collection, or a single skill directory, without running its contents:
+Use Python 3.11 or newer, a fresh virtual environment, and a trusted working directory. Python 3.10 is no longer supported; see the [Python support table](https://devguide.python.org/versions/). Start with no existing `dist/` directory. After activating the virtual environment, run:
 
 ```sh
-skillguard check path/to/staged-skills --strict
-skillguard manifest path/to/staged-skills --strict > candidate-baseline.json
-skillguard verify path/to/staged-skills candidate-baseline.json --strict
+python -I -c "from pathlib import Path; Path('dist/dependency-wheels').mkdir(parents=True, exist_ok=False)"
+python -I -m pip download --only-binary=:all: --require-hashes --dest dist/dependency-wheels -r requirements-build.txt -r requirements-runtime.txt
+python -I -m pip install --no-index --find-links dist/dependency-wheels --only-binary=:all: --require-hashes -r requirements-build.txt -r requirements-runtime.txt
+python -I scripts/verify_distribution.py --build --wheelhouse dist/dependency-wheels
+python -I scripts/verify_distribution.py --wheelhouse dist/dependency-wheels
+python -I -m pip install --no-index --no-deps --require-hashes -r dist/verified-wheel.txt
+python -I -m skillguard check skills --strict
 ```
 
-Create a **new** baseline file outside the inspected directory. Confirm that `manifest` exits with code 0 before adopting the output, and retain the trusted previous baseline separately. Shell redirection can create an empty file when a command fails. Keep accepted baselines in trusted version control.
+The download retrieves wheels matching reviewed SHA-256 locks. Build and installation then use local wheels without an index. The verifier checks archive structure, exact contents, source-byte equality, metadata and wheel `RECORD` hashes before installing the built wheel in a separate temporary environment. It writes `dist/verified-wheel.txt` only after installed-wheel checks pass. Review the checkout and dependency changes before any build: a build backend is executable code. Hashes constrain identity; they do not establish that an upstream package is benign. A conventional `pip install .` does not apply these locks and checks.
+
+## Inspect a skill collection
+
+Keep candidate content separately staged and unchanged during inspection. Run the installed scanner from a trusted directory; do not change into or import from candidate content.
+
+```sh
+python -I -m skillguard check path/to/staged-skills --strict
+python -I -m skillguard manifest path/to/staged-skills --strict > candidate-baseline.json
+python -I -m skillguard verify path/to/staged-skills candidate-baseline.json --strict
+```
+
+Create a **new** baseline outside the inspected directory. Confirm that `manifest` exits with code 0 before adopting it, and retain the previous trusted baseline separately. Shell redirection can create an empty file when a command fails. Protect accepted baselines in trusted version control.
 
 | Command | Output and behavior |
 |---|---|
 | `check` | JSON with inspected skill/file counts and findings. |
-| `manifest` | SHA-256 hashes of inspected file bytes. Refuses output on errors; emits any allowed warnings on stderr. |
-| `verify` | JSON with added, removed and changed paths, plus current findings. Paths in the baseline are data and are never opened. |
+| `manifest` | SHA-256 hashes of inspected bytes. Refuses output on errors, an oversized serialized baseline, or warnings in strict mode. |
+| `verify` | JSON with added, removed and changed paths, plus findings. Baseline paths are data and are never opened. |
 
-Exit codes are 0 for pass, 1 for rejected findings or detected changes, and 2 for input/inspection failure. Warnings are visible but do not fail the default mode. `--strict` rejects warnings as well; use it for a release check. A clean result does not authorize execution or installation.
+Exit codes are 0 for pass, 1 for rejected findings or changes, and 2 for input/inspection failure. Non-strict manifest warnings remain visible on stderr. **Use `--strict` for a release check.** A clean result does not authorize execution or installation. JSON stdout uses ASCII escapes and LF newlines so its checked byte size is stable across platforms.
 
 ## Bundled skills
 
@@ -42,24 +50,49 @@ Exit codes are 0 for pass, 1 for rejected findings or detected changes, and 2 fo
 - `evidence-led-research`: source traceability and evidence assessment.
 - `change-verification`: acceptance testing and scope review.
 
-The source checkout and source distribution contain these folders. The Python wheel installs the SkillGuard CLI; it does not install skills into an agent.
+The checkout and source distribution contain these folders. The wheel installs the CLI; it does not install skills into an agent. Use the exact filename `SKILL.md` and a containing directory matching the metadata name.
 
-The three files have been statically reviewed against the [official Hermes Skills System documentation](https://hermesagent.com/docs/user-guide/features/skills). Live Hermes or Codex discovery and execution have not been tested. Review each skill before placing its folder in the active Hermes profile's skills directory; the default location is `~/.hermes/skills/<skill-name>/SKILL.md`. Consult the official documentation for the current installation and discovery behavior.
+The three files were statically reviewed against the [official Hermes Skills System documentation](https://hermesagent.com/docs/user-guide/features/skills). Live Hermes or Codex discovery and execution have not been tested. Review each skill and consult the official documentation before placing it in an active agent profile.
 
 ## Threat model and limits
 
-- The scanner runs locally and does not execute candidate instructions or scripts, invoke a model, or make network requests. Installing the Python package may download its declared dependencies.
-- Inspect a static, separately staged tree with trusted ancestors and minimal privileges. Child symlinks, reparse points, hard links and special files are rejected. Concurrent changes to ancestor directories, bind mounts and hostile filesystems are outside the supported model; SkillGuard is not a sandbox.
-- YAML parsing uses a `SafeLoader` subclass with duplicate keys, aliases and excessive complexity rejected. Malformed tagged values produce generic findings without exposing parser input. This is a limited metadata policy, not a full agent-compatibility specification.
-- A small set of credential patterns is checked in all decodable UTF-8 files, regardless of extension. Known token-like paths and unsafe control/format characters are redacted. Unknown or encoded credentials, other private information, malicious prompts and malicious program behavior may be missed. False positives remain possible; review findings without publishing suspected secret values.
-- Files above 1,000,000 bytes, unreadable entries and invalid expected-text content generate errors. Binary content and excluded directories (`.git`, `.venv`, `__pycache__`, `node_modules`, `.pytest_cache`) produce warnings. The entry budget is 2,000; the aggregate read budget is 32,000,000 bytes. Budget exhaustion fails the inspection.
-- Baselines are limited to 4,000,000 bytes, must be outside the scanned tree and must contain unique, safe relative paths and valid SHA-256 digests. Hashes cover content, not file modes, ownership or ACLs. They show changes relative to the baseline, not authenticity; an untrusted baseline defeats that comparison.
-- Read all instructions and scripts, verify provenance and intended permissions, and use suitable isolation before enabling unfamiliar skills.
+### Filesystem inspection
+
+The scanner does not execute candidate instructions or scripts, invoke a model, or make network requests. Inspect a **static, separately staged tree with trusted ancestors and minimal privileges**, on every platform. Links, reparse points, multiply linked files, special files and observed filesystem-device crossings are rejected.
+
+On POSIX systems with the required APIs, traversal and reads are anchored to open directory descriptors with no-follow opens and identity checks. Other systems, including Windows, use repeated path/identity checks without claiming equivalent atomic protection. Descriptors and iterators are closed when traversal completes, fails or stops early.
+
+These checks do not create an atomic snapshot. A change in a subtree whose inspection has already finished can escape detection. Concurrent mutation, hostile ancestors, same-device bind mounts and hostile filesystems remain outside the supported model. Use a separately prepared immutable snapshot when stronger consistency is required; SkillGuard is not a sandbox.
+
+### Metadata, paths and credentials
+
+YAML uses a `SafeLoader` subclass with duplicate keys, aliases, excessive complexity and decoded control/format characters rejected. Malformed tags produce generic findings without echoing input. This is a limited metadata policy, not a complete agent-compatibility specification.
+
+Paths must be portable: no traversal components, reserved device names, prohibited Windows characters, trailing dots/spaces, or non-display characters. Case-folded and Unicode-normalized collisions fail inspection. These conservative rules can reject filenames a particular POSIX filesystem accepts. Recognizable token-like paths are redacted.
+
+A small credential-pattern set scans every decodable UTF-8 file regardless of extension. Unknown or encoded secrets, other personal information, malicious prompts and malicious program behavior may be missed. False positives are possible. Review findings privately. The broader repository secret scanner below is a separate maintainer check, not part of the SkillGuard CLI.
+
+### Resource and baseline limits
+
+| Limit | Value and behavior |
+|---|---|
+| Read per file | 1,000,000 bytes; larger files are rejected. |
+| Aggregate file reads | 32,000,000 bytes; exhaustion fails inspection. |
+| Directory entries / depth | 2,000 entries / 64 levels below the root. |
+| Relative path | 512 characters and portable-path validation. |
+| YAML metadata | 16,384 characters, 1,024 nodes, depth 32. |
+| Baseline | 4,000,000 bytes; flat structure checked before JSON allocation. |
+
+Unreadable entries and invalid expected-text content are errors. Binary content and excluded directories (`.git`, `.venv`, `__pycache__`, `node_modules`, `.pytest_cache`) are warnings and therefore fail strict mode. Budgets limit work, not a portable wall-clock or exact-memory guarantee.
+
+Baselines must be outside the candidate tree, contain unique portable paths and valid SHA-256 digests, and remain independently trusted. Hashes cover file bytes, not permissions, ownership or ACLs. They identify changes relative to a baseline and do not authenticate provenance.
 
 ## Development and verification
 
-CI runs unit tests and strict bundled-skill checks on Linux with Python 3.10, 3.12 and 3.13, and on macOS and Windows with Python 3.13. It builds a source distribution and wheel, then tests the installed wheel from a clean virtual environment outside the checkout. A strict dependency audit uses the dependencies actually resolved during that installation.
+CI covers Linux with Python 3.11 through 3.15, plus macOS and Windows with Python 3.15. Each job builds and verifies distributions, tests an offline installed wheel outside the checkout, runs regressions and strictly checks the three bundled skills. Platform-specific skips are reported explicitly.
 
-Runtime and build versions are pinned. Dependabot checks for updates weekly, and a scheduled CI run repeats the checks and advisory lookup. This does not guarantee that a dependency has no undiscovered vulnerabilities.
+The Ubuntu/Python 3.12 job also audits resolved runtime artifacts and every locked build/audit dependency version. A separate bounded secret gate scans staged tracked source with credential verification disabled, all 27 pinned detector plugins enabled, and no inline allowlist suppression. It rejects index/worktree differences rather than declaring a different snapshot clean. Its reviewed helper code and interpreter must be trusted; it is not a sandbox for an untrusted repository.
 
-See [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md), [the roadmap](docs/ROADMAP.md) and [the security review](docs/SECURITY_REVIEW.md). Submit reproducible problems and synthetic test cases. Do not include real secrets or private agent configurations.
+Dependencies have version and artifact-hash locks. Actions use full commit IDs, checkout credentials are not persisted, and the workflow token has read-only repository access. Dependabot proposes updates and weekly CI repeats checks and advisory lookups. A passing advisory query covers known reports at that time only.
+
+See [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md), and [the roadmap](docs/ROADMAP.md). Submit reproducible problems and synthetic cases without real secrets or private agent configurations.

@@ -1,21 +1,23 @@
 # Roadmap
 
-## Implemented for the 0.1.2 preview
+## Implemented for the 0.1.3 preview
 
-- Bounded static directory and metadata inspection, redacted findings and strict release checks.
-- Strict baseline validation and deterministic byte-content comparison.
-- Cross-platform test matrix, source/wheel build validation and installed-package smoke tests.
-- Pinned dependencies and actions, scheduled dependency auditing and update proposals.
-- A documented source/history review and clearly limited threat model.
+- Bounded static directory and metadata inspection, portable paths, redacted findings and strict checks.
+- Descriptor-anchored traversal where supported, portable identity checks elsewhere, and explicit concurrent-change limits.
+- Baseline structure checks before JSON allocation, serialized-size enforcement and deterministic byte-content comparison.
+- Python 3.11–3.15 and cross-platform CI, strict distribution validation and offline installed-package smoke tests.
+- Version/hash-locked dependencies, pinned actions, recurring runtime/toolchain audits and tracked-source secret checks.
+- Documented adversarial reproductions, historical source review and remaining limitations.
 
-Actual outcomes are recorded in [TEST_REPORT.md](TEST_REPORT.md); an implemented check is not evidence that its latest run passed.
+Actual outcomes are in [TEST_REPORT.md](TEST_REPORT.md); implementing a check does not establish that its latest run passed.
 
 ## Next, driven by real use
 
-- Test discovery and use in named Hermes and Codex versions; publish the tested versions and reproducible examples.
+- Test discovery and use in named Hermes and Codex versions; publish versions and reproducible examples.
 - Broaden compatibility fixtures against the public skill specification.
-- Gather external feedback on false positives, useful credential formats and missing review rules.
-- Consider SARIF output or configurable policy only when a concrete integration needs them.
-- Obtain an independent human security review before promoting the scanner as a significant security gate.
+- Gather feedback on conservative filename rules, false positives and useful missing checks.
+- Consider SARIF or configurable policy only when a concrete integration needs it.
+- Obtain independent human security review before treating the scanner as a significant production security gate.
+- Consider an immutable-snapshot integration if a real workflow needs concurrent-tree assurance. Repeated metadata checks alone cannot provide it.
 
-The current project is an early development preview. No external users, impact metrics or production-readiness claims are implied.
+The project remains an early development preview. No external users, impact metrics or production-readiness claims are implied.

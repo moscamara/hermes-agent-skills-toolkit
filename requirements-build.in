@@ -1,0 +1,4 @@
+# Regenerate the universal hash lock with the command recorded in requirements-build.txt.
+build==1.6.1
+pip==26.3.1
+setuptools==84.2.1

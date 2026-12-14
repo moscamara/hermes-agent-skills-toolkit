@@ -4,12 +4,20 @@ SkillGuard is a development preview for basic local inspection, with the limits 
 
 ## Reporting a vulnerability
 
-Use GitHub's [Report a vulnerability](https://github.com/moscamara/hermes-agent-skills-toolkit/security/advisories/new) form when private reporting is enabled. If the form is unavailable, open an issue containing only a request for a private reporting channel. Do not include the vulnerability details, exploit, credentials or personal data in that public issue.
+Use GitHub's [Report a vulnerability](https://github.com/moscamara/hermes-agent-skills-toolkit/security/advisories/new) form when private reporting is enabled. If unavailable, open an issue containing only a request for a private channel. Do not include vulnerability details, exploits, credentials or personal data in that public issue.
 
-In the private report, include the affected version or commit, a minimal synthetic reproduction, expected and actual behavior, impact, and any suggested remediation. Revoke any real exposed credential through its provider. Do not submit it as a test case.
+Privately include the affected version or commit, a minimal synthetic reproduction, expected and actual behavior, impact, and suggested remediation. Revoke exposed credentials through their providers. Do not submit them as test cases.
 
 The maintainer should enable GitHub private vulnerability reporting when the repository becomes public. Reports will be triaged, but no response-time guarantee is offered.
 
 ## Supported version
 
-Security fixes are applied to the latest development version on the default branch. The current version is 0.1.2. Versions 0.1.0 and 0.1.1 contain issues documented in the changelog and should be updated before use. No maintenance branch is offered for earlier previews.
+Fixes apply to the latest development version on the default branch. The current version is 0.1.3 and requires Python 3.11 or newer. Earlier previews contain issues or weaker controls documented in the changelog and should be updated before use. No maintenance branch is offered for earlier previews.
+
+## Scope of a clean result
+
+Inspection requires a static, separately staged tree with trusted ancestors. Descriptor-anchored traversal on capable POSIX systems improves active read confinement; portable checks elsewhere do not provide the same atomic guarantees. Neither backend creates an atomic snapshot. Changes in completed subtrees, hostile filesystems and same-device bind mounts remain outside the supported model.
+
+The CLI checks a limited metadata and credential-pattern policy. It does not approve execution, recognize every secret, establish provenance or detect arbitrary malicious instructions. The broader repository source gate, distribution checks and advisory audit are separate maintainer tools. Their code, interpreter and reviewed dependencies must be trusted.
+
+See [the security review](docs/SECURITY_REVIEW.md) for confirmed findings and [the verification report](docs/TEST_REPORT.md) for observed results rather than inferring assurance from the existence of a workflow.

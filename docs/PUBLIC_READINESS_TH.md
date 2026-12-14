@@ -1,73 +1,50 @@
-# รายงานความพร้อมเผยแพร่ — Hermes Agent Skills Toolkit v0.1.2
+# ผลตรวจความพร้อมก่อนเผยแพร่ — v0.1.3
 
-วันที่ตรวจ: 14 ธันวาคม 2026  
-Repository: https://github.com/moscamara/hermes-agent-skills-toolkit
+วันที่ตรวจ: 14 ธันวาคม 2026
 
-## ข้อสรุป
+## สถานะ
 
-**พร้อมเผยแพร่เป็นโครงการ open source ระยะ development preview ตามขอบเขตที่ระบุใน README** หลังแก้ข้อบกพร่องที่ยืนยันได้และผ่าน CI ครบ 5 ชุด ไม่พบประเด็นที่ยังเป็นตัวขัดขวางการเผยแพร่ภายในขอบเขตการตรวจนี้
+รอบนี้เป็น deep security review ต่อจาก v0.1.2 และแก้ทั้งตัว CLI, การอ่านไฟล์, ตัวตรวจแพ็กเกจ และระบบ CI เป้าหมายคือเปิดเผยซอร์สในฐานะ **development preview ที่ระบุข้อจำกัดตามจริง**
 
-รายงานนี้ประเมินความพร้อมของโค้ด การเปลี่ยนสถานะ repository เป็น Public และการสร้าง release เป็นการดำเนินการแยกต่างหาก โปรเจกต์ยังไม่ได้รับการรับรองด้านความปลอดภัย และไม่ได้อ้างว่าผ่านการทดสอบใช้งานจริงกับ Hermes/Codex
+ชุดแก้ผ่านการทดสอบในเครื่องแล้ว แต่เอกสารฉบับ candidate นี้ยังรอผล CI ของ v0.1.3 ทั้ง 7 ชุด ไม่ถือว่าการเพิ่ม workflow เท่ากับการทดสอบผ่าน และยังไม่ได้เปลี่ยน repository เป็น Public
 
-## ปัญหาที่พบและแก้แล้ว
+## ปัญหาที่แก้
 
-| ประเด็น | ผลกระทบ | การแก้ไข |
-|---|---|---|
-| YAML ที่ใช้ explicit tag ผิดรูปแบบ | โปรแกรมหยุดพร้อม traceback และอาจเปิดเผยค่าที่ดูเหมือน secret | ตรวจชนิด mapping และแปลง parser exception เป็นข้อความทั่วไป ตรวจไฟล์อื่นต่อได้ |
-| Token ในชื่อไฟล์ที่มี prefix เช่น underscore | อาจหลุดผ่านการตรวจและถูกพิมพ์ใน manifest | ปรับรูปแบบการตรวจและปกปิด path ทดสอบทั้ง check, manifest และ verify |
-| การแก้ pattern กว้างเกินไป | ชื่อไฟล์ทั่วไปที่ขึ้นด้วย task-/risk- ถูกจับผิด | ปรับขอบเขต pattern พร้อมเพิ่ม regression test สำหรับชื่อไฟล์ปกติ |
-| Hard link บน Windows | ปฏิเสธไฟล์ได้ แต่ชนิดข้อผิดพลาดผิดจน CI ล้มเหลว | คงการปฏิเสธไว้และรายงานชนิดข้อผิดพลาดสอดคล้องกัน |
-| ตรวจ skill โฟลเดอร์เดียว | ชื่อ skill ที่ถูกต้องถูกแจ้งว่าไม่ตรงโฟลเดอร์ | เทียบกับชื่อโฟลเดอร์จริง แยกจาก path ที่ใช้รายงาน |
-| Manifest แบบไม่ strict ซ่อนคำเตือน | ผู้ใช้อาจไม่รู้ว่ามีไฟล์หรือโฟลเดอร์ที่ไม่ได้ตรวจครบ | ส่งคำเตือนไป stderr; strict mode ไม่สร้าง manifest เมื่อมีคำเตือน |
-| ไม่เคยยืนยันแพ็กเกจที่ติดตั้งจริง | การทดสอบจาก source อาจไม่พบไฟล์ตกหล่นหรือ entry point เสีย | Build source archive และ wheel แล้วติดตั้ง/ทดสอบใน environment ใหม่ที่อยู่นอก checkout |
+| ประเด็น | สิ่งที่เปลี่ยน |
+|---|---|
+| สลับโฟลเดอร์เป็น symlink ระหว่างตรวจ | ระบบ POSIX ที่รองรับอ่านผ่าน directory descriptors พร้อมตรวจ identity; ระบบอื่นตรวจซ้ำแบบ portable และปฏิเสธเมื่อพบความเปลี่ยนแปลงที่ตรวจจับได้ |
+| JSON ขนาดเล็กขยายเป็น object จำนวนมาก | ตรวจโครงสร้างก่อน parse; payload 3.95 MB เดิมใช้ peak RSS ประมาณ 163.5 MiB ในกรณีที่ปฏิเสธได้ตามปกติ รุ่นใหม่ประมาณ 20.4 MiB ในการทดลองเดียวกัน |
+| สร้าง manifest ใหญ่เกินกว่าที่อ่านกลับได้ | ตรวจขนาดของ bytes ที่จะเขียนจริง รวม newline; เกินขอบเขตแล้วไม่ส่ง manifest ออก stdout |
+| ตัวอักษรควบคุมที่ซ่อนใน YAML escapes | ตรวจค่าหลัง decode รวม key และ collection ที่ซ้อนกัน |
+| Secret ปรากฏใน error ของ CLI arguments | ใช้ข้อความผิดพลาดทั่วไป ไม่สะท้อนค่าที่รับมา |
+| ชื่อไฟล์กำกวมหรือชนกันข้ามระบบ | บังคับ SKILL.md ตรงตัว ตรวจ reserved names, trailing dot/space และการชนกันจาก case/Unicode |
+| แพ็กเกจมีไฟล์หรือ dependency ส่วนเกิน | ตรวจรายการและ bytes เทียบ source, metadata, entry point, dependency graph และ RECORD ก่อนติดตั้ง |
+| ZIP/TAR ใช้หน่วยความจำก่อนตรวจ limit | ตรวจ central directory/PAX ล่วงหน้าและคลาย gzip เป็นช่วงที่จำกัดขนาด |
+| Pin version โดยไม่ตรวจ artifact | เพิ่ม SHA-256 locks, binary-only download, offline build/install และ installer รุ่นที่ตรวจไว้ |
+| ตัวตรวจ secrets อ่านคนละชุดกับไฟล์ที่จะ commit | ตรวจ bytes กับ Git index ก่อน scan; ไม่ยอมผ่านเมื่อ working tree กับ staged content ต่างกัน |
+| ตัวตรวจเอง import หรือเรียกเครื่องมือผิดที่ | ใช้ isolated Python, โหลดเฉพาะ helper ที่รีวิว และหา Git ด้วย absolute path ที่อยู่นอก candidate |
+| subprocess ใช้ output/process เกินขอบเขต | จำกัด output ขณะเกิดขึ้น, ทำงาน serial, timeout และเก็บกวาด process/pipe ที่เกี่ยวข้อง |
 
-เพิ่มการปฏิเสธอักขระควบคุมและ bidi ในชื่อไฟล์ โดยยังรองรับชื่อไฟล์ภาษาไทยตามปกติ คงข้อจำกัดจำนวนไฟล์ ปริมาณข้อมูล ความซับซ้อน YAML และขนาด baseline ไว้
+## หลักฐานที่มี
 
-## ผล CI ที่ตรวจสอบแล้ว
+การทดสอบล่าสุดมี 132 test methods: บน Linux ผ่าน 131 และข้าม 1 ที่ใช้เฉพาะ Windows ตัวอย่าง skill ทั้ง 3 ผ่าน strict scan โดยไม่ได้รันเนื้อหา
 
-Implementation commit: [1212edf83860cd791a890c8317797418cf6f4b7a](https://github.com/moscamara/hermes-agent-skills-toolkit/commit/1212edf83860cd791a890c8317797418cf6f4b7a)
+ประวัติที่ตรวจครอบคลุม 9 commits ที่เก็บไว้, 7 trees และ 49 file blobs ซึ่งตรวจ Git object hash ก่อน scan รวมถึงข้อความ commit, paths, refs และ metadata ผู้เขียน ใช้ 27 detectors โดยไม่ตรวจ credential กับ provider และไม่ยอมให้ inline allowlist ซ่อนผล: ไม่พบ findings ในขอบเขตนี้ ไม่ใช่การรับรองว่าเข้าถึง dangling/deleted objects ทุกตัวได้
 
-[GitHub Actions run 49278020339](https://github.com/moscamara/hermes-agent-skills-toolkit/actions/runs/49278020339)
+Dependency audit ตรวจ runtime PyYAML 6.0.4 และรายการ tooling ที่ lock ไว้ 35 packages ไม่พบช่องโหว่ที่มีรายงานในเวลาที่ตรวจ และไม่มี packages ที่ถูกข้าม จำนวนสองกลุ่มนี้มีส่วนซ้ำกัน
 
-| ระบบ | Python ที่ใช้จริง | Unit tests | Build และติดตั้ง wheel |
-|---|---|---|---|
-| Ubuntu | 3.10.22 | ผ่าน 37 ข้อ | ผ่าน |
-| Ubuntu | 3.12.16 | ผ่าน 37 ข้อ | ผ่าน |
-| Ubuntu | 3.13.18 | ผ่าน 37 ข้อ | ผ่าน |
-| macOS | 3.13.17 | ผ่าน 37 ข้อ | ผ่าน |
-| Windows | 3.13.17 | ผ่าน 36 ข้อ ข้าม 1 ข้อ | ผ่าน |
+รายละเอียดผลทดสอบและผล CI ที่ยืนยันแล้วให้อ้างอิง [TEST_REPORT.md](TEST_REPORT.md) เป็นหลัก ส่วนขอบเขต finding และวิธีวัดอยู่ใน [SECURITY_REVIEW.md](SECURITY_REVIEW.md)
 
-Windows ข้ามเฉพาะ FIFO เพราะระบบไม่รองรับ ส่วน **hard-link test ผ่านจริง** ไม่ได้ถูกลบหรือข้าม ชุดทดสอบมี 37 ข้อไม่ซ้ำ เมื่อนำไปรันทั้ง 5 jobs รวมผ่าน 184 ครั้งและข้าม 1 ครั้ง
+## ข้อจำกัดที่ยังต้องรักษา
 
-ทุก job ตรวจ skills ที่ให้มาทั้ง 3 รายการด้วย strict mode โดยไม่พบ findings การทดสอบแพ็กเกจครอบคลุม import จาก environment ที่ติดตั้งจริง, CLI, version, license, manifest, การตรวจพบไฟล์เปลี่ยน และการปกปิด synthetic token
+ต้องตรวจโฟลเดอร์ที่แยกเตรียมไว้และไม่มีโปรเซสอื่นแก้ไขพร้อมกัน แม้ POSIX จะป้องกัน active path swaps ได้ดีขึ้น แต่ยังไม่ใช่ atomic snapshot และอาจไม่เห็นการแก้ไข subtree ที่ตรวจเสร็จไปแล้ว Windows ไม่ได้มี atomic guarantees เท่ากับ POSIX backend
 
-## Dependencies และประวัติ Git
+เครื่องมือนี้ไม่ได้ตรวจพบ secret ทุกชนิด, personal information ทุกแบบ, malware หรือ prompt injection และไม่ได้อนุมัติให้รัน skill ที่ผ่านการตรวจ Hash ยืนยันการเปลี่ยน bytes เมื่อเทียบกับ baseline ที่เชื่อถือได้ ไม่ยืนยันเจ้าของหรือความปลอดภัยของเนื้อหา
 
-- Runtime ที่ติดตั้งจริงคือ PyYAML 6.0.4 ตรวจด้วย pip-audit 2.10.1 แล้วไม่พบช่องโหว่ที่ฐานข้อมูลรายงาน
-- ตรวจ environment สำหรับ runtime/build/audit เพิ่มอีก 33 packages ไม่พบช่องโหว่ที่รายงานและไม่มีรายการถูกข้าม
-- ตรวจประวัติก่อนเริ่มแก้ทั้งหมดที่เข้าถึงได้จาก 7 refs ที่พบ: 7 commits, 5 trees, 30 เนื้อหาไฟล์ไม่ซ้ำ รวม 58,592 bytes พร้อมคำนวณ Git blob hash ยืนยันครบ
-- detect-secrets 1.5.0 ใช้ 27 detectors โดยไม่ส่ง credential ไปยืนยัน ไม่พบ secret ในเนื้อหาไฟล์หรือ commit messages
-- Entropy findings ใน metadata/ref 95 รายการตรวจเป็นรายตัวแล้วตรงกับ Git object IDs หรือ digest ที่ใช้บันทึกหลักฐาน ไม่มีรายการค้าง
-- ตรวจ source candidate 23 ไฟล์แยกจากประวัติเก่าแล้วไม่พบ secret
-- Bandit รายงาน 3 จุด: SafeLoader subclass 1 จุด และการใช้ subprocess ในสคริปต์ทดสอบแพ็กเกจ 2 จุด ตรวจแล้วเป็นการใช้งานตามขอบเขตที่ตั้งใจ ไม่มีการปิดกฎเพื่อทำให้รายงานดูสะอาด
+การตรวจนี้ใช้ AI-assisted maintainer review ไม่ใช่ independent human audit, penetration test หรือ Codex Security Cloud scan ยังไม่มีผลทดสอบโหลดและรันจริงใน Hermes/Codex รุ่นที่ระบุ และไม่อ้างว่ามีผู้ใช้ภายนอกหรือ production certification
 
-ผลเหล่านี้เป็นหลักฐาน ณ วันที่ตรวจ ไม่ใช่การรับประกันว่าจะไม่มีช่องโหว่หรือข้อมูลส่วนตัวรูปแบบอื่น
+## การดูแลต่อ
 
-## การดูแลต่อหลังเผยแพร่
+ใช้ Python 3.11 ขึ้นไป, ทำตามขั้นตอน hash-locked installation ใน README, รักษา CI และ scheduled advisory checks และเปิด private vulnerability reporting เมื่อเปลี่ยนเป็น Public โดยใช้แนวทางใน SECURITY.md
 
-CI ใช้สิทธิ์อ่าน repository, ไม่คง checkout credentials, และ pin GitHub Actions ด้วย commit SHA เต็ม Dependencies หลักและเครื่องมือ build ถูก pin รุ่น มี Dependabot และการตรวจตามกำหนดรายสัปดาห์
-
-เปิด GitHub private vulnerability reporting เมื่อเปลี่ยน repository เป็น Public และใช้ช่องทางตาม [SECURITY.md](../SECURITY.md) โดยไม่โพสต์ exploit, token หรือข้อมูลส่วนตัวใน public issue
-
-ขอบเขตการใช้งานคือการตรวจโฟลเดอร์ที่แยกเตรียมไว้และไม่มีโปรเซสอื่นแก้ไขพร้อมกัน เครื่องมือนี้ไม่ใช่ sandbox หรือระบบตรวจจับ malware/prompt injection และ manifest ยืนยันได้เฉพาะการเปลี่ยนเนื้อหาเมื่อเทียบกับ baseline ที่เชื่อถือได้
-
-การทดสอบ integration กับ Hermes/Codex รุ่นที่ระบุ และการตรวจโดยผู้เชี่ยวชาญอิสระ ยังเป็นงานต่อยอดก่อนยกระดับคำกล่าวอ้างไปสู่การใช้เป็น security gate ใน production
-
-## เอกสารอ้างอิงในโปรเจกต์
-
-- [TEST_REPORT.md](TEST_REPORT.md): ผลทดสอบและลิงก์ CI
-- [SECURITY_REVIEW.md](SECURITY_REVIEW.md): finding, remediation และข้อจำกัด
-- [README.md](../README.md): วิธีใช้และขอบเขต
-- [CHANGELOG.md](../CHANGELOG.md): สิ่งที่เปลี่ยนใน 0.1.2
-
-ความพร้อมในการเผยแพร่ไม่ได้ยืนยันผลการสมัครโครงการสนับสนุน open source ควรใช้ข้อมูลบทบาท maintainer การใช้งาน และผลกระทบที่ตรวจสอบได้จริงในการสมัคร
+การเปิดซอร์สหรือผลตรวจผ่านไม่ได้รับประกันการคัดเลือกเข้าโครงการสนับสนุน open source การสมัครควรอ้างบทบาท maintainer, การใช้งาน และผลกระทบที่มีหลักฐานจริง
