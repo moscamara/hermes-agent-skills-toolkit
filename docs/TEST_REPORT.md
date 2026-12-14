@@ -1,6 +1,10 @@
 # Verification report — v0.1.4 credential hardening preview
 
-## Current v0.1.4 verification
+## Pre-publication checks after b1a6d177
+
+Two additional tests cover forced inclusion of credential files and incomplete, duplicate or substituted scanner inventories. The updated Linux run passed 163 of 164 methods with the Windows-only skip. Strict bundled inspection found no issues in three skills. A new full Bandit scan reported the same 14 reviewed warnings described below. See [Actions](https://github.com/moscamara/hermes-agent-skills-toolkit/actions) for the status attached to each revision.
+
+## Earlier v0.1.4 verification
 
 Review date: 2026-12-15 (Australia/Adelaide). This revision starts from 5f4273ad3d37a66452525c2b29b8bd187a9e5892. It adds constructed maintainer environments, a fixed-task standard-library launcher, private temporary storage, fixed system Git discovery and redacted failure boundaries. Account controls and publication exposure are reported separately in [CREDENTIAL_SECURITY.md](CREDENTIAL_SECURITY.md) and [PUBLICATION_EXPOSURE.md](PUBLICATION_EXPOSURE.md).
 

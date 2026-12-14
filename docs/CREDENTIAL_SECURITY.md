@@ -45,22 +45,13 @@ The [publication exposure audit](PUBLICATION_EXPOSURE.md) extends beyond current
 
 Native CI and exact test counts for the submitted version are recorded in [TEST_REPORT.md](TEST_REPORT.md). Earlier version results are identified as historical rather than reused as proof for new code.
 
-## Account settings: observed status and remaining work
+## Repository controls for maintainers
 
-Account settings are external state. No source file, test or documentation claim can enforce a GitHub branch rule or secure the user's devices.
+Keep account details, sign-in history, and installation inventories out of public reports. Check account and application permissions in GitHub itself. This document describes recommended settings. A successful CI run cannot enforce branch protection.
 
-| Control | Observed status on 2026-12-15 |
-|---|---|
-| Repository visibility | Private. No visibility change was made. |
-| Codex Connector repository selection | The installation reports selected-repository access; its accessible-repository list contains this repository only. |
-| ChatGPT plugin permission | The connection inherits the user's existing low-risk-action review setting. Empty recorded OAuth scopes do not establish that the integration has no permissions. |
-| Workflow source permissions | contents: read; no application secrets context; no privileged pull-request target trigger; checkout credentials are not persisted. |
-| Main branch protection | GitHub returned protected: false and status-check enforcement off. |
-| Ruleset eligibility | GitHub returned HTTP 403 stating that this private repository requires a qualifying plan or public visibility for that feature. No plan or visibility change was made. |
-| Account 2FA/passkeys, sessions and administrator-only settings | Not verified or changed. The connected browser was unavailable; the fallback browser reached GitHub's sign-in page. |
-| Real API keys and provider settings | No real key values were retrieved, rotated or tested. Provider usage limits, key permissions and revocation state remain outside this repository review. |
+The checked-in workflow requests read-only repository contents and disables persisted checkout credentials. It needs no model-provider secrets. Review Actions history before changing visibility. Existing commits and logs may contain material removed from the current checkout.
 
-### Concrete configuration to apply when administration is available
+## Recommended branch configuration
 
 For the default branch, use an active branch ruleset with no routine bypass actor. Block branch deletion and non-fast-forward updates. Require pull requests, resolved review conversations and the current branch to be up to date with all seven checks below successful. GitHub's check-run API for the reviewed head reports GitHub Actions as integration ID 15368 for every listed context:
 

@@ -58,6 +58,23 @@ FORBIDDEN_DIRECTORIES = {
     '.git', '.venv', 'venv', '__pycache__', '.pytest_cache', 'node_modules',
     'build', 'dist', 'tmp', 'temp',
 }
+# Reject common local credential stores even when force-added or populated
+# with low-entropy values. The sample file still goes through all detectors.
+PRIVATE_NAMES = {
+    '.ssh', '.aws', '.azure', '.gnupg', '.hermes', '.kube', '.docker',
+    '.netrc', '_netrc', '.npmrc', '.pypirc', '.git-credentials', '.envrc',
+    'id_rsa', 'id_dsa', 'id_ecdsa', 'id_ed25519', 'credentials.json',
+    'application_default_credentials.json', 'service-account.json', 'secrets.json',
+}
+PRIVATE_SUFFIXES = ('.pem', '.key', '.p12', '.pfx', '.jks', '.kdbx')
+
+
+def private_component(name):
+    name = name.casefold()
+    return (name in PRIVATE_NAMES or name.endswith(PRIVATE_SUFFIXES)
+            or name == '.env' or (name.startswith('.env.') and name != '.env.example'))
+
+
 PLUGIN_NAMES = frozenset('''
 ArtifactoryDetector AWSKeyDetector AzureStorageKeyDetector Base64HighEntropyString
 BasicAuthDetector CloudantDetector DiscordBotTokenDetector GitHubTokenDetector
@@ -94,10 +111,14 @@ with default_settings() as settings:
         'detect_secrets.filters.heuristic.is_swagger_file',
     )
     secrets = SecretsCollection()
+    submitted = []
     for path in sorted(Path('.').rglob('*')):
         if path.is_file():
             secrets.scan_file(path.as_posix())
-    print(json.dumps(baseline.format_for_output(secrets)))
+            submitted.append(path.as_posix())
+    report = baseline.format_for_output(secrets)
+    report['submitted'] = submitted
+    print(json.dumps(report))
 '''
 
 
@@ -174,6 +195,7 @@ def tracked_paths(root):
     for path in paths:
         require(safe_relative(path))
         parts = path.split('/')
+        require(not any(private_component(part) for part in parts))
         # Include ancestors: distinct files below Notes/ and notes/ would share
         # one directory on common filesystems even if leaf names differ.
         for length in range(1, len(parts) + 1):
@@ -231,8 +253,12 @@ def unique_pairs(pairs):
 def parse_report(data, paths):
     report = json.loads(data.decode('utf-8'), object_pairs_hook=unique_pairs)
     require(isinstance(report, dict) and set(report) == {
-        'version', 'generated_at', 'plugins_used', 'filters_used', 'results',
+        'version', 'generated_at', 'plugins_used', 'filters_used', 'results', 'submitted',
     } and report['version'] == '1.5.0')
+    submitted = report['submitted']
+    require(isinstance(submitted, list) and len(submitted) == len(paths)
+            and all(isinstance(path, str) for path in submitted)
+            and set(submitted) == paths)
     plugins, filters = report['plugins_used'], report['filters_used']
     require(isinstance(plugins, list) and isinstance(filters, list))
     require(all(isinstance(item, dict) and isinstance(item.get('name'), str) for item in plugins))

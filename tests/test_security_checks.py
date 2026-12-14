@@ -24,7 +24,7 @@ def clean_report():
         'version': '1.5.0', 'generated_at': '2026-12-14T00:00:00Z',
         'plugins_used': list(plugins.values()),
         'filters_used': [{'path': name} for name in checks.FILTER_NAMES],
-        'results': {},
+        'results': {}, 'submitted': ['review.py'],
     }
 
 
@@ -155,6 +155,34 @@ class SecurityChecksTests(unittest.TestCase):
                 result, output, _ = self.run_gate(paths=[path])
                 self.assertEqual(result, 2)
                 self.assertNotIn(path, output)
+
+    def test_force_added_private_paths_reject_before_copy_without_echo(self):
+        for name in ('.env', 'nested/.ENV.local', '.env.example.bak', 'conf/.netrc',
+                     '.aws/credentials', '.ssh/config', '.hermes/config.yaml',
+                     'demo/id_ed25519', 'nested/identity.P12', 'account.key', '.npmrc',
+                     'service-account.json', 'vault.kdbx'):
+            with self.subTest(name=name), patch.object(checks, 'stage_tracked') as stage:
+                status, output, calls = self.run_gate(paths=[name])
+                stage.assert_not_called()
+                self.assertEqual((status, len(calls)), (2, 2))
+                self.assertNotIn(name, output)
+        sample = self.root / '.env.example'
+        sample.write_bytes(self.file.read_bytes())
+        report = clean_report()
+        report['submitted'] = [sample.name]
+        status, _, calls = self.run_gate(json.dumps(report).encode(), paths=[sample.name])
+        self.assertEqual((status, len(calls)), (0, 3))
+
+    def test_incomplete_or_substituted_scanner_inventory_is_rejected(self):
+        (self.root / 'other.py').write_bytes(self.file.read_bytes())
+        for submitted in ([], ['review.py'], ['review.py', 'review.py'],
+                          ['review.py', 'unrelated.py'], ['review.py', None]):
+            report = clean_report()
+            report['submitted'] = submitted
+            status, output, _ = self.run_gate(json.dumps(report).encode(),
+                                              paths=['review.py', 'other.py'])
+            self.assertEqual(status, 2)
+            self.assertNotIn('unrelated.py', output)
 
     def test_tracked_links_and_linked_ancestors_are_rejected(self):
         outside = Path(self.temporary.name) / 'outside'

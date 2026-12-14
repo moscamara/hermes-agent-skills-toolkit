@@ -33,6 +33,10 @@ Review the diff, then stage the intended release files with `git add` and run:
 python -I -S scripts/tool_environment.py source-check
 ```
 
+Run this check **before committing or pushing**. CI runs after transmission to GitHub. A failed CI run cannot prevent disclosure of an already pushed secret. Revoke any exposed credential first, then assess affected history and logs privately.
+
+The gate blocks common local credential stores even after a forced Git add. Examples include .env.local, .ssh, .hermes, .netrc, and private key containers. Use synthetic placeholders in .env.example, which remains subject to content scanning. The scanner must report the exact set of paths submitted, with no duplicates. Name checks and content detectors both have finite coverage.
+
 The gate reads the current Git index and copies its regular UTF-8 files into a temporary snapshot through the reviewed bounded reader. Copied bytes must match indexed Git blobs. Unstaged changes, unresolved index entries, missing/linked files, prohibited paths and coverage failures reject the check. CRLF conversion or clean filters that make working-tree bytes differ from indexed bytes are conservatively rejected; use an exact-byte checkout for this publication gate. Git environment overrides cannot select a different index or repository.
 
 The isolated scanner processes files serially with the pinned detect-secrets configuration. It disables credential verification and inline allowlisting, verifies the detector/filter set, and bounds input, output and subprocess lifetime. Findings are summarized without values or filenames. Investigate privately; do not weaken the gate to obtain a green result. It scans the selected tracked snapshot, not untracked files or all repository history.

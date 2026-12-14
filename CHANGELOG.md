@@ -2,6 +2,7 @@
 
 ## 0.1.4 (2026-12-15, credential hardening preview)
 
+- Reject common local credential stores in tracked source before copying files. Require the exact submitted file inventory in scanner reports.
 - Construct fresh maintainer process environments without inheriting caller variables, proxy credentials, authentication agents, home configuration or PATH.
 - Add a fixed-task standard-library launcher with isolated startup and site initialization disabled before reviewed third-party tools load. Use it for documented setup, build, install, audit, tests and CI tasks.
 - Create private working, home, configuration, cache and temporary directories from trusted OS locations; ignore caller temp settings and disable or redirect Git/pip/netrc configuration.
