@@ -15,6 +15,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 import zipfile
+import zlib
 
 from scripts import verify_distribution as verifier
 
@@ -94,6 +95,25 @@ class DistributionTests(unittest.TestCase):
             for member, body in extras:
                 archive.writestr(member, body)
         return stream.getvalue()
+
+    @staticmethod
+    def raw_zip_bytes(name, flags=0):
+        # Build inert headers directly: ZipInfo can normalize backslashes or
+        # truncate NULs while creating fixtures as well as reading archives.
+        body = b"fixture"
+        checksum, size = zlib.crc32(body), len(body)
+        local = struct.pack(
+            "<4s5H3I2H", b"PK\x03\x04", 20, flags, 0, 0, 33,
+            checksum, size, size, len(name), 0,
+        ) + name + body
+        central = struct.pack(
+            "<4s6H3I5H2I", b"PK\x01\x02", (3 << 8) | 20, 20, flags,
+            0, 0, 33, checksum, size, size, len(name), 0, 0, 0, 0,
+            (stat.S_IFREG | 0o600) << 16, 0,
+        ) + name
+        end = struct.pack("<4s4H2IH", b"PK\x05\x06", 0, 0, 1, 1,
+                          len(central), len(local), 0)
+        return local + central + end
 
     def tar_bytes(self, extras=()):
         stream = io.BytesIO()
@@ -212,7 +232,29 @@ class DistributionTests(unittest.TestCase):
         for name in names:
             with self.subTest(name=repr(name)):
                 with self.assertRaises(RuntimeError):
-                    verifier.zip_files(self.wheel_bytes([(name, b"fixture")]))
+                    verifier.zip_files(self.raw_zip_bytes(name.encode("utf-8"), 0x800))
+
+    def test_raw_zip_paths_are_rejected_before_host_normalization(self):
+        for name in (b"a\\b", b"a\x00hidden"):
+            data = self.raw_zip_bytes(name)
+            for separator in ("/", "\\"):
+                with self.subTest(name=name, separator=separator), patch.object(
+                        verifier.zipfile.os, "sep", separator), patch.object(
+                        verifier.zipfile, "ZipFile",
+                        side_effect=AssertionError("Raw paths must be checked before ZipInfo")):
+                    with self.assertRaises(RuntimeError):
+                        verifier.zip_files(data)
+
+    def test_raw_zip_filename_encoding_is_respected(self):
+        name = "caf\u00e9.py"
+        for encoding, flags in (("cp437", 0), ("utf-8", 0x800)):
+            with self.subTest(encoding=encoding):
+                self.assertEqual(verifier.zip_files(self.raw_zip_bytes(name.encode(encoding), flags)),
+                                 {name: b"fixture"})
+        with patch.object(verifier.zipfile, "ZipFile",
+                          side_effect=AssertionError("Invalid UTF-8 must be rejected before ZipInfo")):
+            with self.assertRaisesRegex(RuntimeError, "encoding"):
+                verifier.zip_files(self.raw_zip_bytes(b"invalid-\xff.py", 0x800))
 
     def test_zip_links_and_special_files_are_rejected(self):
         for mode in [stat.S_IFLNK, stat.S_IFIFO, stat.S_IFCHR]:

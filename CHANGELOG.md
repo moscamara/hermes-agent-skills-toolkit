@@ -10,6 +10,7 @@
 - Require Python 3.11 or newer; expand CI to Python 3.11–3.15 on Linux and Python 3.15 on macOS/Windows.
 - Add universal artifact hashes, binary-only downloads, offline isolated builds and hash-verified installation with a pinned installer.
 - Validate complete distribution contents, metadata, source-byte equality and wheel RECORD; reject unexpected executable files and runtime dependencies before installation.
+- Validate raw ZIP member names before parser normalization or NUL truncation, and retain exact-byte baseline boundary fixtures on Windows.
 - Audit runtime and locked tooling dependencies. Add a bounded, isolated tracked-source secret gate with index/snapshot identity checks and no credential verification or inline allowlist suppression.
 - Extend adversarial regressions and record actual platform results, residual race limitations and the distinction from an independent security audit.
 

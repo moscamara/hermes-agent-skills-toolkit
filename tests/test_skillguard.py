@@ -385,7 +385,9 @@ class SkillGuardTests(unittest.TestCase):
             self.assertEqual(main(['manifest', str(self.root), '--strict']), 0)
         valid = output.getvalue()
         baseline = Path(self.temp.name) / 'baseline.json'
-        baseline.write_text(valid, encoding='utf-8')
+        # Preserve the emitted JSON bytes; write_text would add CRLF on Windows
+        # and turn this exact-limit fixture into an oversized baseline.
+        baseline.write_bytes(valid.encode('ascii'))
         with patch('skillguard.__main__.MAX_BASELINE_BYTES', len(valid.encode('utf-8'))):
             self.assertEqual(load_baseline(baseline, self.root), json.loads(valid)['files'])
         output, errors = io.StringIO(), io.StringIO()

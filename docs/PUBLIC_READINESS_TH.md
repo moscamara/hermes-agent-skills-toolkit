@@ -6,7 +6,7 @@
 
 รอบนี้เป็น deep security review ต่อจาก v0.1.2 และแก้ทั้งตัว CLI, การอ่านไฟล์, ตัวตรวจแพ็กเกจ และระบบ CI เป้าหมายคือเปิดเผยซอร์สในฐานะ **development preview ที่ระบุข้อจำกัดตามจริง**
 
-ชุดแก้ล่าสุดผ่านการทดสอบในเครื่องแล้ว รอบ CI ก่อนหน้าผ่าน Linux ทั้ง 5 รุ่น แต่พบปัญหา metadata บน Windows และ test path alias บน macOS จึงแก้เพิ่มและยังรอผล CI รอบใหม่ให้ครบทั้ง 7 ชุด ไม่ถือว่าการเพิ่ม workflow เท่ากับการทดสอบผ่าน และยังไม่ได้เปลี่ยน repository เป็น Public
+ชุดแก้ล่าสุดผ่านการทดสอบในเครื่องแล้ว รอบ CI ก่อนหน้าผ่าน Linux ทั้ง 5 รุ่น และยืนยันการแก้ metadata กับการ build/install บน Windows แล้ว จากนั้นแก้เพิ่มเรื่องชื่อดิบใน ZIP และ test fixture ที่แปลง newline จึงยังรอผล CI รอบใหม่ให้ครบทั้ง 7 ชุด ไม่ถือว่าการเพิ่ม workflow เท่ากับการทดสอบผ่าน และยังไม่ได้เปลี่ยน repository เป็น Public
 
 ## ปัญหาที่แก้
 
@@ -19,6 +19,7 @@
 | Secret ปรากฏใน error ของ CLI arguments | ใช้ข้อความผิดพลาดทั่วไป ไม่สะท้อนค่าที่รับมา |
 | ชื่อไฟล์กำกวมหรือชนกันข้ามระบบ | บังคับ SKILL.md ตรงตัว ตรวจ reserved names, trailing dot/space และการชนกันจาก case/Unicode |
 | แพ็กเกจมีไฟล์หรือ dependency ส่วนเกิน | ตรวจรายการและ bytes เทียบ source, metadata, entry point, dependency graph และ RECORD ก่อนติดตั้ง |
+| ชื่อดิบใน ZIP ถูก parser ปรับก่อนตรวจ | ตรวจ raw name และ encoding ก่อน normalize หรือ truncate ที่ NUL ทำให้ชื่อที่ผิดกฎไม่เลี่ยงการตรวจบน Windows |
 | ZIP/TAR ใช้หน่วยความจำก่อนตรวจ limit | ตรวจ central directory/PAX ล่วงหน้าและคลาย gzip เป็นช่วงที่จำกัดขนาด |
 | Pin version โดยไม่ตรวจ artifact | เพิ่ม SHA-256 locks, binary-only download, offline build/install และ installer รุ่นที่ตรวจไว้ |
 | ตัวตรวจ secrets อ่านคนละชุดกับไฟล์ที่จะ commit | ตรวจ bytes กับ Git index ก่อน scan; ไม่ยอมผ่านเมื่อ working tree กับ staged content ต่างกัน |
@@ -27,7 +28,7 @@
 
 ## หลักฐานที่มี
 
-การทดสอบล่าสุดมี 138 test methods: บน Linux ผ่าน 137 และข้าม 1 ที่ใช้เฉพาะ Windows ตัวอย่าง skill ทั้ง 3 ผ่าน strict scan โดยไม่ได้รันเนื้อหา
+การทดสอบล่าสุดมี 140 test methods: บน Linux ผ่าน 139 และข้าม 1 ที่ใช้เฉพาะ Windows ตัวอย่าง skill ทั้ง 3 ผ่าน strict scan โดยไม่ได้รันเนื้อหา
 
 ประวัติที่ตรวจครอบคลุม 9 commits ที่เก็บไว้, 7 trees และ 49 file blobs ซึ่งตรวจ Git object hash ก่อน scan รวมถึงข้อความ commit, paths, refs และ metadata ผู้เขียน ใช้ 27 detectors โดยไม่ตรวจ credential กับ provider และไม่ยอมให้ inline allowlist ซ่อนผล: ไม่พบ findings ในขอบเขตนี้ ไม่ใช่การรับรองว่าเข้าถึง dangling/deleted objects ทุกตัวได้
 

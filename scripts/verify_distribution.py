@@ -214,6 +214,15 @@ def preflight_zip(data):
         require(expanded <= MAX_TOTAL_BYTES, "Wheel exceeds the expanded byte limit.")
         next_position = position + 46 + name_size
         require(next_position <= end, "Truncated ZIP central directory.")
+        raw_name = data[position + 46:next_position]
+        try:
+            name = raw_name.decode("utf-8" if flags & 0x800 else "cp437")
+        except UnicodeDecodeError:
+            raise RuntimeError("Invalid ZIP filename encoding.") from None
+        # ZipInfo normalizes backslashes on Windows and truncates at NUL on
+        # every platform. Enforce the raw path policy before that information
+        # can be lost; the matching local header must contain these same bytes.
+        path_key(name)
         require(0 <= local_start <= central_start - 30
                 and data[local_start:local_start + 4] == b"PK\x03\x04",
                 "Invalid ZIP local header offset.")
@@ -223,7 +232,7 @@ def preflight_zip(data):
                 and local[9] == name_size and local[10] == 0,
                 "Local and central ZIP metadata differ.")
         name_start = local_start + 30
-        require(data[name_start:name_start + name_size] == data[position + 46:next_position],
+        require(data[name_start:name_start + name_size] == raw_name,
                 "Local and central ZIP names differ.")
         local_end = name_start + name_size + compressed
         require(local_end <= central_start, "ZIP member overlaps the central directory.")
