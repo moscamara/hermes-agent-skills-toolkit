@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.0 (development preview, 2026-12-15)
+
+- Default to generic metadata checks. Retain the short-description advisory only under the Hermes profile. Add focused Codex, Claude, OpenClaw and Cursor checks.
+- Scan ZIP, ZIP-based .skill and installed user locations. Review script capabilities without running candidate code or calling a model.
+- Reject named credential stores without opening them. Report gaps explicitly, including macOS metadata and excluded directories.
+- Add grouped terminal and offline HTML reports, JSON summaries, safe output creation and baseline create/verify commands. Retain format 1 manifests and legacy JSON commands.
+- Prioritize skill folders with errors. Flag selected instruction overrides, private-file references, display controls and Codex MCP tools.
+- Preserve UTF-8 descriptions in artifact checks. Replace same-version builds in the selected virtual environment.
+- Build a portable Python application from the verified scanner and pinned PyYAML. Include a Thai macOS launcher and an optional composite action for Linux runners.
+- A stricter scan may now flag scripts, private filenames or nested archives that older versions accepted. Read the profile and migration guide before updating CI.
+
 ## 0.1.4 (2026-12-15, credential hardening preview)
 
 - Reject common local credential stores in tracked source before copying files. Require the exact submitted file inventory in scanner reports.

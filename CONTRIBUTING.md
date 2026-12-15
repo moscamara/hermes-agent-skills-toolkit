@@ -14,7 +14,10 @@ After the README's build and installation checks, run from the trusted checkout:
 ```sh
 python -I -S scripts/tool_environment.py tests
 python -I -S scripts/tool_environment.py bundled-check
+python -I -S scripts/tool_environment.py portable
 ```
+
+The portable task builds an offline Python application and macOS ZIP. It checks the wheel, source snapshot and locked runtime first. It includes an explicit list of launcher files, two synthetic ZIP inputs and internal SHA-256 checksums. Keep generated files and private scan reports outside version control. Verify the launcher on macOS before distributing a kit. Only the install task replaces a SkillGuard installation, inside the selected virtual environment.
 
 The artifact verifier requires exactly one wheel and one source archive in `dist/`. It compares them with current source bytes and rejects unexpected executable extras, links, duplicate/colliding paths, unsupported metadata, changed dependencies and inconsistent hashes. Rebuild after changing any packaged file, including documentation. Its smoke test creates a fresh temporary environment outside the checkout and exercises only this project's CLI against synthetic data.
 

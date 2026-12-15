@@ -1,0 +1,27 @@
+name: SkillGuard local review
+description: Inspect a staged skill directory or ZIP and log only counts and rule identifiers.
+inputs:
+  path:
+    description: Workspace-relative skill directory or archive. No globs or parent paths.
+    required: true
+  profile:
+    description: Metadata profile for this collection.
+    default: generic
+  strict:
+    description: Fail on warnings as well as errors.
+    default: 'true'
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+      with:
+        python-version: '3.12'
+    - name: Inspect without enabling candidate skills
+      shell: bash
+      env:
+        SG_PATH: ${{ inputs.path }}
+        SG_PROFILE: ${{ inputs.profile }}
+        SG_STRICT: ${{ inputs.strict }}
+      run: |
+        cd -- "$GITHUB_ACTION_PATH"
+        python -I -S "$GITHUB_ACTION_PATH/scripts/ci_review.py"

@@ -28,7 +28,7 @@ _POLICY_SOURCE = ROOT / 'skillguard/policy.py'
 _bounded_runner = None
 _identifier_policy = None
 TASKS = ('setup', 'build', 'verify', 'install', 'tests', 'bundled-check',
-         'audit-setup', 'audit', 'source-check', 'windows-probe')
+         'audit-setup', 'audit', 'source-check', 'windows-probe', 'portable')
 SKIP_REASONS = frozenset({
     'Descriptor-relative traversal unavailable', 'Directory symlinks unavailable',
     'FIFO unavailable', 'FIFOs unavailable',
@@ -501,12 +501,16 @@ def run_task(task):
         _checked(_verifier('--build'), timeout=420)
     elif task == 'verify':
         _checked(_verifier(), timeout=900)
+    elif task == 'portable':
+        _checked(_verifier('--portable'), timeout=900)
     elif task == 'install':
         with private_tool_directory('skillguard-install-') as work:
             requirement = work / 'verified-wheel.txt'
             _checked(_verifier('--wheel-requirements-output', requirement), timeout=900)
-            _checked(_python('-m', 'pip', 'install', '--no-index', '--no-deps',
-                             '--require-hashes', '-r', requirement))
+            # A rebuilt wheel may share its version with a prior local build.
+            # Replace this package only, inside the documented virtual environment.
+            _checked(_python('-m', 'pip', '--require-virtualenv', 'install', '--no-index',
+                             '--no-deps', '--force-reinstall', '--require-hashes', '-r', requirement))
     elif task == 'tests':
         return _test_summary(*_capture(_python('-c', TEST_RUNNER, ROOT)))
     elif task == 'bundled-check':

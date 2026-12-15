@@ -49,6 +49,10 @@ jobs:
       - name: Test installed distribution outside checkout
         run: >-
           python -I -S scripts/tool_environment.py verify
+      - name: Build and test the offline CLI with a synthetic ZIP
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
+        run: >-
+          python -I -S scripts/tool_environment.py portable
       - name: Unit and adversarial regression tests
         run: >-
           python -I -S scripts/tool_environment.py tests

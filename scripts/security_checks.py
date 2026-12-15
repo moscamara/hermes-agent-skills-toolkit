@@ -39,7 +39,9 @@ def reviewed_module(name, directory='skillguard'):
     return module
 
 
-safe_relative = reviewed_module('policy').safe_relative
+policy = reviewed_module('policy')
+safe_relative = policy.safe_relative
+private_component = policy.private_component
 filesystem = reviewed_module('filesystem')
 is_link, walk_tree = filesystem.is_link, filesystem.walk_tree
 run_bounded = reviewed_module('process_limits', 'scripts').run_bounded
@@ -58,23 +60,6 @@ FORBIDDEN_DIRECTORIES = {
     '.git', '.venv', 'venv', '__pycache__', '.pytest_cache', 'node_modules',
     'build', 'dist', 'tmp', 'temp',
 }
-# Reject common local credential stores even when force-added or populated
-# with low-entropy values. The sample file still goes through all detectors.
-PRIVATE_NAMES = {
-    '.ssh', '.aws', '.azure', '.gnupg', '.hermes', '.kube', '.docker',
-    '.netrc', '_netrc', '.npmrc', '.pypirc', '.git-credentials', '.envrc',
-    'id_rsa', 'id_dsa', 'id_ecdsa', 'id_ed25519', 'credentials.json',
-    'application_default_credentials.json', 'service-account.json', 'secrets.json',
-}
-PRIVATE_SUFFIXES = ('.pem', '.key', '.p12', '.pfx', '.jks', '.kdbx')
-
-
-def private_component(name):
-    name = name.casefold()
-    return (name in PRIVATE_NAMES or name.endswith(PRIVATE_SUFFIXES)
-            or name == '.env' or (name.startswith('.env.') and name != '.env.example'))
-
-
 PLUGIN_NAMES = frozenset('''
 ArtifactoryDetector AWSKeyDetector AzureStorageKeyDetector Base64HighEntropyString
 BasicAuthDetector CloudantDetector DiscordBotTokenDetector GitHubTokenDetector

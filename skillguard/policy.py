@@ -28,3 +28,29 @@ def safe_relative(path):
                     and part.split('.', 1)[0].rstrip(' ').upper() not in RESERVED_NAMES
                     for part in path.split('/'))
             and not any(pattern.search(path) for pattern in PATTERNS.values()))
+
+
+# Reject common local credential stores even when force-added or populated
+# with low-entropy values. The sample file still goes through all detectors.
+PRIVATE_NAMES = {
+    '.ssh', '.aws', '.azure', '.gnupg', '.hermes', '.kube', '.docker',
+    '.netrc', '_netrc', '.npmrc', '.pypirc', '.git-credentials', '.envrc',
+    'id_rsa', 'id_dsa', 'id_ecdsa', 'id_ed25519', 'credentials.json',
+    'application_default_credentials.json', 'service-account.json', 'secrets.json',
+    'auth.json', '.envdir', '.gcloud', '.password-store', '.pgpass', '.my.cnf',
+}
+PRIVATE_SUFFIXES = ('.pem', '.key', '.p12', '.pfx', '.jks', '.kdbx', '.keychain', '.keychain-db')
+PRIVATE_DATA = re.compile(
+    r'\.?(?:cookies?|credentials?|secrets?|(?:access[-_]|refresh[-_]|oauth[-_])?tokens?)'
+    r'(?:\.(?:txt|json|jsonl|ya?ml|toml|ini|cfg|db|sqlite3?|pkl|pickle|env))?'
+)
+
+
+def private_component(name):
+    name = name.casefold()
+    return (name in PRIVATE_NAMES or name.endswith(PRIVATE_SUFFIXES) or PRIVATE_DATA.fullmatch(name) is not None
+            or name == '.env' or (name.startswith('.env.') and name != '.env.example'))
+
+
+def inspectable_path(path):
+    return safe_relative(path) and not any(private_component(part) for part in path.split('/'))
