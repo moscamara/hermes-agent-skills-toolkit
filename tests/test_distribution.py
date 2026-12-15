@@ -146,13 +146,34 @@ class DistributionTests(unittest.TestCase):
         with patch.object(verifier, "ROOT", self.root), patch.object(
                 verifier, "run", side_effect=AssertionError("Validation must never install a fixture")):
             with contextlib.redirect_stdout(io.StringIO()):
-                path, digest = verifier.check_artifacts(dist)
+                path, digest, snapshot = verifier.check_artifacts(dist)
+        self.assertEqual(snapshot, self.sources)
         self.assertEqual(path, wheel.resolve())
         self.assertEqual(digest, hashlib.sha256(wheel.read_bytes()).hexdigest())
         self.assertIn("skillguard/new_helper.py", self.files)
         self.assertIn("scripts/tool_environment.py", self.sources)
         self.assertIn("tests/test_tool_environment.py", self.sources)
         self.assertFalse(any(name.startswith(("scripts/", "tests/")) for name in self.files))
+
+    def test_non_ascii_readme_must_match_the_wheel_exactly(self):
+        key = f"{self.prefix}/METADATA"
+        readme = "# คู่มือใช้งาน · SkillGuard\n".encode("utf-8")
+        self.files[key] = self.files[key].removesuffix(self.sources["README.md"]) + readme
+        self.sources["README.md"] = readme
+        self.update_record()
+        self.check_wheel()
+        self.files[key] = self.files[key].replace("คู่มือ".encode(), "แก้ไข".encode())
+        self.update_record()
+        with self.assertRaisesRegex(RuntimeError, "description"):
+            self.check_wheel()
+
+    def test_encoded_metadata_body_is_rejected(self):
+        key = f"{self.prefix}/METADATA"
+        self.files[key] = self.files[key].replace(
+            b"\n\n", b"\nContent-Transfer-Encoding: base64\n\n", 1)
+        self.update_record()
+        with self.assertRaisesRegex(RuntimeError, "description"):
+            self.check_wheel()
 
     def test_unreviewed_executable_files_are_rejected(self):
         for name in ["extra_payload.pth", "skillguard/hidden.py", "other_package/__init__.py"]:

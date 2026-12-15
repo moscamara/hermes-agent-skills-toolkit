@@ -37,3 +37,26 @@ secrets.json
 *.pfx
 *.jks
 *.kdbx
+*.keychain
+*.keychain-db
+auth.json
+.envdir/
+.gcloud/
+.password-store/
+.pgpass
+.my.cnf
+credentials
+credentials.yaml
+secrets.yaml
+secrets.toml
+cookies.txt
+cookies.json
+cookies.sqlite
+tokens.json
+access_token.json
+refresh_token.json
+
+# Local scanner output
+SkillGuard-*.html
+SkillGuard-*.json
+macos/skillguard.pyz

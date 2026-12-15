@@ -1,6 +1,7 @@
-include AGENTS.md CHANGELOG.md CONTRIBUTING.md SECURITY.md
+include action.yml AGENTS.md CHANGELOG.md CONTRIBUTING.md SECURITY.md
 include requirements-*.in requirements-*.txt
 recursive-include docs *.md
 recursive-include skills SKILL.md
 recursive-include scripts *.py
 recursive-include tests *.py
+recursive-include macos *.py *.command

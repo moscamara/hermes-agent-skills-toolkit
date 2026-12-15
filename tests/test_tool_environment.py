@@ -345,7 +345,8 @@ class FixedTaskLauncherTests(unittest.TestCase):
             else:
                 self.assertEqual(Path(command[command.index('-r') + 1]), requirement[0])
                 self.assertTrue(requirement[0].is_file())
-                for flag in ('--no-index', '--no-deps', '--require-hashes'):
+                for flag in ('--no-index', '--no-deps', '--require-hashes',
+                             '--force-reinstall', '--require-virtualenv'):
                     self.assertIn(flag, command)
             return 0, b''
         with patch.object(environments, 'ROOT', self.root), \

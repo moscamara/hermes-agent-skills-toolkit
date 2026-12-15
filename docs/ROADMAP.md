@@ -1,5 +1,11 @@
 # Roadmap
 
+## Implemented for the 0.2.0 preview
+
+- Local review for six metadata profiles, installed locations and bounded in-memory ZIP files.
+- Static script indicators, safe output, self-contained HTML, compatible baselines, portable Python application and Thai macOS launcher.
+- Composite Action for use from a trusted, pinned revision. See the [workflow runs](https://github.com/moscamara/hermes-agent-skills-toolkit/actions/workflows/ci.yml) for each revision.
+
 ## Implemented for the 0.1.4 preview
 
 - Fresh constructed environments and a fixed-task standard-library launcher for documented maintainer tasks.

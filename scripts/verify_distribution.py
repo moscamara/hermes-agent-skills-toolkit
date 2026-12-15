@@ -45,7 +45,7 @@ MAX_MEMBER_BYTES = 2_000_000
 MAX_MEMBERS = 512
 MAX_PAX_BYTES = 4096
 ROOT_FILES = {
-    "AGENTS.md", "CHANGELOG.md", "CONTRIBUTING.md", "LICENSE", "MANIFEST.in",
+    "action.yml", "AGENTS.md", "CHANGELOG.md", "CONTRIBUTING.md", "LICENSE", "MANIFEST.in",
     "README.md", "SECURITY.md", "pyproject.toml",
 }
 WINDOWS_DEVICE = re.compile(r"(?i)^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)")
@@ -180,6 +180,7 @@ def expected_sources(root):
     for folder, pattern in [
         ("skillguard", "*.py"), ("tests", "*.py"), ("scripts", "*.py"),
         ("docs", "*.md"), ("skills", "SKILL.md"),
+        ("macos", "*.py"), ("macos", "*.command"),
     ]:
         paths.update((root / folder).rglob(pattern))
     result = {}
@@ -345,7 +346,11 @@ def validate_wheel(files, project, sources):
     expected = [requirement_key(value) for value in project["dependencies"]]
     require(len(actual) == len(set(actual)) and sorted(actual) == sorted(expected),
             "Wheel runtime dependencies differ from pyproject.toml.")
-    require(metadata.get_payload().replace("\r\n", "\n") == sources["README.md"].decode("utf-8").replace("\r\n", "\n"),
+    # The email parser otherwise defaults to ASCII and replaces UTF-8 bytes.
+    # Wheel metadata contains the plain README with no transfer encoding.
+    require("Content-Transfer-Encoding" not in metadata
+            and metadata.get_payload(decode=True).decode("utf-8").replace("\r\n", "\n")
+            == sources["README.md"].decode("utf-8").replace("\r\n", "\n"),
             "Wheel description differs from README.md.")
     wheel_metadata = message(files[f"{prefix}/WHEEL"])
     single_header(wheel_metadata, "Wheel-Version", "1.0")
@@ -531,7 +536,7 @@ def check_artifacts(dist_dir):
                                    f"{stem}-{project['version']}")
     validate_sdist(sdist, directories, project, sources, wheel, prefix)
     print(f"Validated bounded wheel and source distribution for {PROJECT} {project['version']}.")
-    return wheels[0].resolve(), hashlib.sha256(wheel_data).hexdigest()
+    return wheels[0].resolve(), hashlib.sha256(wheel_data).hexdigest(), sources
 
 
 def verify_wheelhouse(wheelhouse):
@@ -688,6 +693,8 @@ def smoke_test(wheel, wheel_digest, requirements_output, wheelhouse):
         require(report["skills"] == 1 and report["files"] == 1 and report["findings"] == [],
                 "Installed CLI rejected a valid bundle.")
         require(skill.read_text(encoding="utf-8") == GOOD, "Inspection modified the bundle.")
+        review = json.loads(run([cli, "scan", bundle, "--format", "json", "--profile", "codex"], work))
+        require(review["status"] == "PASS" and review["profile"] == "codex", "Profile smoke failed.")
         baseline = work / "baseline.json"
         baseline.write_text(run([cli, "manifest", bundle, "--strict"], work), encoding="utf-8")
         unchanged = json.loads(run([cli, "verify", bundle, baseline, "--strict"], work))
@@ -710,6 +717,103 @@ def smoke_test(wheel, wheel_digest, requirements_output, wheelhouse):
         print("Resolved runtime dependencies: " + ", ".join(value.split(" --hash=")[0] for value in dependencies))
 
 
+def portable_bytes(sources, runtime_wheel, allowed_hashes):
+    """Build a deterministic, pure Python zipapp from reviewed source and locked PyYAML."""
+    require(hashlib.sha256(runtime_wheel).hexdigest() in allowed_hashes, "Unapproved runtime wheel.")
+    files = {path: body for path, body in sources.items()
+             if path.startswith("skillguard/") and path.endswith(".py")}
+    files["LICENSE"] = sources["LICENSE"]
+    files["__main__.py"] = (
+        "import sys\n"
+        "if sys.version_info < (3, 11) or not sys.flags.isolated or not sys.flags.no_site:\n"
+        "    raise SystemExit('Use Python 3.11+ with: python3 -I -S skillguard.pyz --help')\n"
+        "from skillguard.__main__ import main\n"
+        "raise SystemExit(main())\n"
+    ).encode("ascii")
+    with zipfile.ZipFile(io.BytesIO(runtime_wheel)) as package:
+        for entry in package.infolist():
+            path = entry.filename
+            if re.fullmatch(r"pyyaml-[0-9.]+\.dist-info/licenses/LICENSE", path, re.I):
+                path = "LICENSE-PyYAML"
+            elif not re.fullmatch(r"yaml/[a-z_]+\.py", path):
+                continue
+            require(path not in files and entry.file_size <= MAX_MEMBER_BYTES, "Invalid runtime file.")
+            files[path] = package.read(entry)
+    require({"LICENSE-PyYAML", "yaml/__init__.py", "skillguard/__main__.py"} <= files.keys(),
+            "Incomplete portable sources.")
+    return _stored_zip(files)
+
+
+def _stored_zip(files, executable=None):
+    """Use sorted entries, fixed timestamps and explicit Unix permissions."""
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as app:
+        for name in sorted(files):
+            info = zipfile.ZipInfo(name)
+            info.create_system = 3
+            info.external_attr = (0o100755 if name == executable else 0o100644) << 16
+            app.writestr(info, files[name])
+    return out.getvalue()
+
+
+def mac_kit_bytes(reviewed, app):
+    """Only package explicit files from the same snapshot as the reviewed sdist."""
+    example = GOOD.encode("utf-8")
+    update = example.replace(b"name: demo\n", b"name: demo\nallowed-tools: Read\n")
+    files = {
+        "skillguard.pyz": app,
+        "SkillGuard.command": reviewed["macos/SkillGuard.command"],
+        "menu.py": reviewed["macos/menu.py"],
+        "START_TH.md": reviewed["docs/START_TH.md"],
+        "PROFILES.md": reviewed["docs/PROFILES.md"],
+        "LICENSE": reviewed["LICENSE"],
+        "examples/demo.zip": _stored_zip({"demo/SKILL.md": example}),
+        "examples/demo-update.zip": _stored_zip({"demo/SKILL.md": update}),
+    }
+    files["SHA256SUMS.txt"] = "".join(
+        f"{hashlib.sha256(files[name]).hexdigest()}  {name}\n" for name in sorted(files)
+    ).encode("ascii")
+    return _stored_zip({"SkillGuard-Mac/" + k: v for k, v in files.items()},
+                       executable="SkillGuard-Mac/SkillGuard.command")
+
+
+def build_portable(dist_dir, wheelhouse, wheel, digest, reviewed):
+    verify_wheelhouse(wheelhouse)
+    locks = locked_requirements([ROOT / "requirements-runtime.txt"])
+    require(len(locks) == 1 and locks[0]["name"] == "pyyaml", "Unexpected runtime dependency.")
+    runtimes = [p for p in wheelhouse.glob("*.whl") if parse_wheel_filename(p.name)[0] == "pyyaml"]
+    require(len(runtimes) == 1, "Expected one runtime wheel.")
+    package = bounded_file(wheel, MAX_ARCHIVE_BYTES)
+    require(hashlib.sha256(package).hexdigest() == digest, "Wheel changed after verification.")
+    files = zip_files(package)
+    license_path = next(name for name in files if name.endswith(".dist-info/licenses/LICENSE"))
+    sources = {**files, "LICENSE": files[license_path]}
+    payload = portable_bytes(sources, bounded_file(runtimes[0], MAX_ARCHIVE_BYTES), locks[0]["hashes"])
+    with private_tool_directory("skillguard-portable-") as work:
+        app = work / "skillguard.pyz"
+        app.write_bytes(payload)
+        sample = work / "input.zip"
+        with zipfile.ZipFile(sample, "w", compression=zipfile.ZIP_DEFLATED) as z:
+            z.writestr("demo/SKILL.md", GOOD)
+        cli = [sys.executable, "-I", "-S", app]
+        scan = json.loads(run([*cli, "scan", sample, "--format", "json", "--strict"], work))
+        require(scan["status"] == "PASS" and scan["skills"] == scan["files"] == 1,
+                "Portable archive scan failed.")
+        baseline = work / "trusted.json"
+        run([*cli, "baseline", "create", sample, baseline], work)
+        run([*cli, "baseline", "verify", sample, baseline, "--format", "html"], work)
+        require(bounded_file(app, MAX_ARCHIVE_BYTES) == payload, "Portable application changed.")
+    kit = mac_kit_bytes(reviewed, payload)
+    version = tomllib.loads(reviewed["pyproject.toml"].decode("utf-8"))["project"]["version"]
+    outputs = [(dist_dir / "skillguard.pyz", payload),
+               (dist_dir / f"SkillGuard-Mac-v{Version(version)}.zip", kit)]
+    require(all(not p.exists() and not p.is_symlink() for p, _ in outputs), "Portable output already exists.")
+    for destination, data in outputs:
+        with destination.open("xb") as stream:
+            stream.write(data)
+        require(bounded_file(destination, MAX_ARCHIVE_BYTES) == data, "Portable output mismatch.")
+
+
 class RedactedParser(argparse.ArgumentParser):
     def error(self, message):
         raise ValueError("Invalid distribution-verification arguments.")
@@ -719,6 +823,7 @@ def _main(argv=None):
     parser = RedactedParser(prog="verify-distribution", description=__doc__)
     parser.add_argument("--dist-dir", type=Path, default=ROOT / "dist")
     parser.add_argument("--wheelhouse", type=Path, default=ROOT / "dist/dependency-wheels")
+    parser.add_argument("--portable", action="store_true", help="Build an offline Python zip application.")
     parser.add_argument("--build", action="store_true", help="Build with isolated backends from a verified offline wheelhouse.")
     parser.add_argument("--requirements-output", type=Path, default=ROOT / "dist/runtime-requirements.txt")
     parser.add_argument("--wheel-requirements-output", type=Path, default=ROOT / "dist/verified-wheel.txt")
@@ -731,8 +836,10 @@ def _main(argv=None):
     if args.build:
         build_offline(args.wheelhouse.absolute(), args.dist_dir.absolute())
         return
-    wheel, digest = check_artifacts(args.dist_dir.absolute())
+    wheel, digest, reviewed = check_artifacts(args.dist_dir.absolute())
     smoke_test(wheel, digest, args.requirements_output.absolute(), args.wheelhouse.absolute())
+    if args.portable:
+        build_portable(args.dist_dir.absolute(), args.wheelhouse.absolute(), wheel, digest, reviewed)
     args.wheel_requirements_output.parent.mkdir(parents=True, exist_ok=True)
     args.wheel_requirements_output.write_text(
         f"{PROJECT} @ {wheel.as_uri()} --hash=sha256:{digest}\n", encoding="utf-8")

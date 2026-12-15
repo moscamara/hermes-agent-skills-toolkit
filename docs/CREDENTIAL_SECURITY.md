@@ -1,4 +1,4 @@
-# Credential boundaries and account controls — v0.1.4
+# Credential boundaries and account controls — v0.2.0 candidate
 
 Review date: 2026-12-15 (Australia/Adelaide). Starting repository snapshot: 5f4273ad3d37a66452525c2b29b8bd187a9e5892.
 
@@ -14,7 +14,7 @@ The documented entry point is:
 python -I -S scripts/tool_environment.py TASK
 ```
 
-The outer launcher uses only the standard library, with isolated Python startup and site initialization disabled before task dispatch. Its fixed tasks cover setup, build, verify, install, tests, bundled-check, audit-setup, audit, source-check and windows-probe. It accepts no arbitrary executable, module, shell command or extra arguments. Reviewed children use isolated Python with the installed, hash-locked dependencies available.
+The outer launcher uses only the standard library, with isolated Python startup and site initialization disabled before task dispatch. Its fixed tasks cover setup, build, verify, portable, install, tests, bundled-check, audit-setup, audit, source-check and windows-probe. It accepts no arbitrary executable, module, shell command or extra arguments. Reviewed children use isolated Python with the installed, hash-locked dependencies available.
 
 | Boundary | Implemented behavior |
 |---|---|

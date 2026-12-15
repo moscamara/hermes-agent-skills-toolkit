@@ -1,6 +1,30 @@
-# Verification report — v0.1.4 credential hardening preview
+# Verification report for the 0.2.0 local candidate
 
-## Pre-publication checks after b1a6d177
+Local review on 15 December 2026 in Australia/Adelaide, based on the v0.1.4 source at `fae496cc6324dbaa5e57025cf56ef733c0422ba3`. These checks concern the local candidate. The earlier hosted workflow records below apply only to their stated revisions.
+
+| Local check | Observed result |
+| --- | --- |
+| Full suite on macOS 27.3 ARM64, Python 3.14.4 | 223 passed, 3 platform skips, 0 failures or errors across 226 test methods |
+| Strict review of bundled examples | 3 skills, 3 files, zero findings |
+| Isolated source inventory check | 59 indexed files in a disposable copy matched the checkout bytes, zero detected secrets, no credential verification |
+| Package verification | Offline build, wheel and sdist validation, new virtual environment outside the checkout, CLI import, baseline, redaction and installation checks passed |
+| Runtime and maintenance advisory checks | No known advisories returned for 1 runtime package and 35 locked tooling versions. Scopes overlap and advisory data changes over time. |
+| Pure Python portable CLI | The same subset of 139 tests ran on each of Python 3.11.15, 3.12.4, 3.13.5 and 3.14.4. Each run passed 137 with two platform skips. These overlap with the full suite. |
+| macOS package | Fresh native ZIP extraction preserved the executable launcher. The checksums, six metadata profiles, Thai paths with spaces, sample comparison, no-overwrite protection and menu options 0–4 worked using scripted Terminal input and a synthetic home. |
+
+The full suite skipped Linux descriptor accounting, native Windows Job Object assignment failure and a case-variant collision check on the case-aliasing local filesystem. The portable subset omits the Windows process module. Native ZIP and Git archives passed strict review. macOS resource sidecars from ditto were reported as uninspected metadata and strict mode rejected those warnings. A same-version installation was also compared with the scanner source, byte for byte.
+
+Local Chrome displayed the synthetic offline HTML outcomes, including a changed path and the folder summary for blocked results. Expanding and collapsing a finding worked. The optional action's review logic and command-line entry point were tested locally. No actual candidate instructions were executed. The checks have no dependency on a running agent.
+
+### Scope of the local checks
+
+For hosted Linux, Windows, macOS and Python 3.15 results, see the [workflow runs](https://github.com/moscamara/hermes-agent-skills-toolkit/actions/workflows/ci.yml) and the [release notes](https://github.com/moscamara/hermes-agent-skills-toolkit/releases/tag/v0.2.0). The local verification did not cover Apple signing or notarization, live host compatibility or an independent security audit. Launching a downloaded file under a particular Gatekeeper policy was not tested. The local checks do not establish universal detection coverage or safety. Reports from real user installations are private and excluded from the project.
+
+---
+
+## Historical verification for the v0.1.4 credential hardening preview
+
+### Pre-publication checks after b1a6d177
 
 Two additional tests cover forced inclusion of credential files and incomplete, duplicate or substituted scanner inventories. The updated Linux run passed 163 of 164 methods with the Windows-only skip. Strict bundled inspection found no issues in three skills. A new full Bandit scan reported the same 14 reviewed warnings described below. See [Actions](https://github.com/moscamara/hermes-agent-skills-toolkit/actions) for the status attached to each revision.
 
