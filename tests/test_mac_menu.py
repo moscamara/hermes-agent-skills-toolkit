@@ -28,7 +28,12 @@ class MenuTests(unittest.TestCase):
             return run(main, self.app)
 
     def test_scan_dragged_path_and_preserve_existing_results(self):
-        for value in [str(self.folder), shlex.quote(str(self.folder)), str(self.folder).replace(' ', '\\ ')]:
+        native = str(self.folder)
+        # Finder uses POSIX escaping. A literal backslash in the simulated
+        # input (including a Windows separator on CI) must itself be escaped.
+        escaped = native.replace('\\', '\\\\').replace(' ', '\\ ')
+        self.assertEqual(shlex.split(escaped), [native])
+        for value in [native, shlex.quote(native), escaped]:
             self.assertEqual(self.choose('1', value, ''), 0)
         reports = list(self.app.glob('*.html'))
         self.assertEqual(len(reports), 3)
